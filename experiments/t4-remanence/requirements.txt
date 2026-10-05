@@ -1,0 +1,38 @@
+# requirements.txt — experiments/t4-remanence/
+#
+# Core experiment dependencies (GPU required for most).
+# Install in a venv:
+#   python -m venv .venv && source .venv/bin/activate
+#   pip install -r requirements.txt
+#
+# CuPy version must match your CUDA toolkit:
+#   CUDA 11.x: cupy-cuda11x
+#   CUDA 12.x: cupy-cuda12x
+#   Auto-detect: cupy-cuda-wheel (slower install but universal)
+#
+# For the T4 on AWS g4dn.xlarge (CUDA 12.2 typically):
+#   cupy-cuda12x
+
+# ── Core GPU frameworks ─────────────────────────────────────────────────────
+torch>=2.1.0          # for torch.empty backend + PYTORCH_NO_CUDA_MEMORY_CACHING
+cupy-cuda12x>=13.0    # for raw cuMemAlloc backend (change to cupy-cuda11x if needed)
+
+# ── Scientific computing ────────────────────────────────────────────────────
+numpy>=1.24.0
+
+# ── Analysis and figures ────────────────────────────────────────────────────
+matplotlib>=3.7.0
+scipy>=1.11.0          # optional: for statistical tests
+
+# ── HTTP (vLLM canary test) ──────────────────────────────────────────────────
+requests>=2.31.0
+
+# ── NLP (vLLM canary: tokenization + weight fingerprinting) ─────────────────
+transformers>=4.37.0   # for AutoTokenizer, AutoModelForCausalLM (weight fingerprint)
+accelerate>=0.26.0     # for device_map in transformers
+
+# ── vLLM (Step 4 only; large install — install separately on T4) ─────────────
+# vllm>=0.3.0          # Uncomment only on the T4; not needed locally for Steps 0-3
+
+# ── Utilities ───────────────────────────────────────────────────────────────
+tqdm>=4.65.0           # progress bars in long runs

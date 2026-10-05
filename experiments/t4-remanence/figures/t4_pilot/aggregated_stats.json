@@ -1,0 +1,161 @@
+{
+  "verdict": "NO_LEAK_OBSERVED",
+  "controls_passed": true,
+  "configs": {
+    "baseline": {
+      "n": 2,
+      "n_ok": 2,
+      "n_errors": 0,
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.6576280471103807
+      ],
+      "rule_of_three_upper": 1.5,
+      "total_exact_blocks": 0,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "lr_min": 0.0,
+      "nonzero_fraction_mean": 0.0,
+      "nonzero_fraction_max": 0.0,
+      "page_entropy_mean_across_trials": 0.0,
+      "experiment_type": "cross_process",
+      "config_sample": {
+        "name": "baseline",
+        "size_bytes": 1073741824,
+        "exit_mode": "clean",
+        "delay_s": 0.0,
+        "alloc_style": "single",
+        "probe_mode": "fixed_size",
+        "probe_backend": "auto",
+        "victim_backend": "auto",
+        "description": "Baseline: 1 GiB, clean exit, 0 ms delay, single alloc"
+      }
+    },
+    "exit_sigkill": {
+      "n": 2,
+      "n_ok": 2,
+      "n_errors": 0,
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.6576280471103807
+      ],
+      "rule_of_three_upper": 1.5,
+      "total_exact_blocks": 0,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "lr_min": 0.0,
+      "nonzero_fraction_mean": 0.0,
+      "nonzero_fraction_max": 0.0,
+      "page_entropy_mean_across_trials": 0.0,
+      "experiment_type": "cross_process",
+      "config_sample": {
+        "name": "exit_sigkill",
+        "size_bytes": 1073741824,
+        "exit_mode": "sigkill",
+        "delay_s": 0.0,
+        "alloc_style": "single",
+        "probe_mode": "fixed_size",
+        "probe_backend": "auto",
+        "victim_backend": "auto",
+        "description": "Exit variant: sigkill"
+      }
+    },
+    "concurrent_victim_alive": {
+      "n": 2,
+      "n_ok": 2,
+      "n_errors": 0,
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.6576280471103807
+      ],
+      "rule_of_three_upper": 1.5,
+      "total_exact_blocks": 0,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "lr_min": 0.0,
+      "nonzero_fraction_mean": 0.0,
+      "nonzero_fraction_max": 0.0,
+      "page_entropy_mean_across_trials": 0.0,
+      "experiment_type": "concurrent",
+      "config_sample": {
+        "name": "concurrent_victim_alive",
+        "size_bytes": 1073741824,
+        "exit_mode": "concurrent",
+        "delay_s": 0.0,
+        "alloc_style": "single",
+        "probe_mode": "all_free",
+        "probe_backend": "auto",
+        "victim_backend": "auto",
+        "description": "Concurrent: victim alive, probe scans all free VRAM"
+      }
+    },
+    "same_process_reuse": {
+      "n": 2,
+      "n_ok": 2,
+      "n_errors": 0,
+      "detections": 2,
+      "detection_rate": 1.0,
+      "wilson_ci_95": [
+        0.34237195288961925,
+        1.0
+      ],
+      "rule_of_three_upper": null,
+      "total_exact_blocks": 33554432,
+      "lr_mean": 1.0,
+      "lr_max": 1.0,
+      "lr_min": 1.0,
+      "nonzero_fraction_mean": 0.81231689453125,
+      "nonzero_fraction_max": 0.81231689453125,
+      "page_entropy_mean_across_trials": 4.785770420634984,
+      "experiment_type": "same_process_reuse",
+      "config_sample": {
+        "name": "same_process_reuse",
+        "size_bytes": 1073741824,
+        "exit_mode": "same_process",
+        "delay_s": 0.0,
+        "alloc_style": "single",
+        "probe_mode": "fixed_size",
+        "probe_backend": "auto",
+        "victim_backend": "auto",
+        "description": "Intra-process control: alloc -> write -> free -> realloc -> scan"
+      }
+    },
+    "probe_all_free_vram": {
+      "n": 2,
+      "n_ok": 2,
+      "n_errors": 0,
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.6576280471103807
+      ],
+      "rule_of_three_upper": 1.5,
+      "total_exact_blocks": 0,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "lr_min": 0.0,
+      "nonzero_fraction_mean": 0.0,
+      "nonzero_fraction_max": 0.0,
+      "page_entropy_mean_across_trials": 0.0,
+      "experiment_type": "cross_process",
+      "config_sample": {
+        "name": "probe_all_free_vram",
+        "size_bytes": 1073741824,
+        "exit_mode": "clean",
+        "delay_s": 0.0,
+        "alloc_style": "single",
+        "probe_mode": "all_free",
+        "probe_backend": "auto",
+        "victim_backend": "auto",
+        "description": "Probe allocates all free VRAM"
+      }
+    }
+  }
+}

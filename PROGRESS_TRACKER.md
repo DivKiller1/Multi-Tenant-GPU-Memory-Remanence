@@ -1,5 +1,5 @@
 # PROGRESS TRACKER — Identity-Bound Cross-Plane Security Control
-> Last updated: Phase 3 COMPLETE — Identity Binding, CPSI, and Admission Gate IMPLEMENTED and EXECUTED.
+> Last updated: ALL PHASES COMPLETE — T4 Formal Experiment, Full CPSI Evaluation, and Paper Metrics VALIDATED. October 2026.
 > Authoritative execution state. Updated after every task/iteration.
 > Status values: TODO | IN_PROGRESS | IMPLEMENTED | EXECUTED | VALIDATED | INCONCLUSIVE | FAILED | BLOCKED | DEFERRED
 
@@ -78,6 +78,30 @@ This result is scientifically meaningful and does NOT invalidate the project. Po
 - Phase 2 (AADV/CDDI) and Phase 3 (CPSI cross-plane binding) remain scientifically valid and independent of H1.
 - The RVS metric remains valid — a NEGATIVE baseline is itself a validated data point (θ is effectively 0 on patched NVIDIA drivers).
 - Paper framing: present this as a **hardware-conditional threat** — the remanence attack surface is driver- and GPU-family-dependent, motivating a runtime admission gate regardless (absence of evidence ≠ evidence of absence across all deployments).
+
+---
+
+## Phase 1 (Formal) — T4 AWS Remanence Experiment  [VALIDATED]
+**Pre-Registered Verdict:** `NO_LEAK_OBSERVED` on NVIDIA Tesla T4 (AWS g4dn.xlarge, Driver 580.178.04) and NVIDIA GeForce RTX 2050 (local pilot, Driver 555.97). All scanner validation controls passed. Intra-process control confirmed scanner validity (LR=1.000000 within same CUDA context). All cross-process configurations yielded LR=0.000000.
+
+> See `experiments/t4-remanence/COMPREHENSIVE_EXPERIMENT_RESULTS.md` for the complete experiment report.
+
+### T4 Pilot Matrix Summary (10 trials, AWS Tesla T4)
+
+| Trial | Configuration | Exit Mode | VRAM Scanned | LR | Status |
+|-------|--------------|-----------|-------------|-----|--------|
+| 0 | `baseline` | clean | 1,024 MiB | 0.000000 | ok |
+| 1 | `exit_sigkill` | sigkill | 1,024 MiB | 0.000000 | ok |
+| 2 | `concurrent_victim_alive` | concurrent | 13,514 MiB | 0.000000 | ok |
+| 3 | `same_process_reuse` (scanner control) | same-process | 1,024 MiB | 1.000000 | ok |
+| 4 | `probe_all_free_vram` | clean | 13,616 MiB | 0.000000 | ok |
+| 5 | `baseline` (repeat) | clean | 1,024 MiB | 0.000000 | ok |
+| 6 | `same_process_reuse` (repeat) | same-process | 1,024 MiB | 1.000000 | ok |
+| 7 | `exit_sigkill` (repeat) | sigkill | 1,024 MiB | 0.000000 | ok |
+| 8 | `probe_all_free_vram` (repeat) | clean | 13,616 MiB | 0.000000 | ok |
+| 9 | `concurrent_victim_alive` (repeat) | concurrent | 12,490 MiB | 0.000000 | ok |
+
+**Scope Qualifier:** Under NVIDIA Tesla T4, Driver 580.178.04, CUDA Driver 13.0, CUDA Runtime 12.4, Linux Kernel 6.8.0-1066-aws.
 
 ---
 
@@ -198,6 +222,7 @@ This result is scientifically meaningful and does NOT invalidate the project. Po
 | Phase 2 Run 5 | Integrated RVS (SR + SSR). TC-008b and TC-010 Quarantined. | gateway/tool_gateway.py, gateway/rvs.py |
 | Live Integration | Containerized Gateway/Agent via Docker, provisioned local K3s via kind, and successfully proved crossplane controller interception logic over a live cluster. | deployment/, crossplane/k8s_controller.py |
 | Phase 4 | Evaluated historical AUC (0.9900, superseded) -> Final Synthetic (0.8741), unique preventions (58). Formalized threat model. | evaluation/, THREAT_MODEL.md, PAPER_RESULTS_SECTION.md |
+| T4 Formal Experiment | Completed formal pre-registered T4 experiment (10 pilot trials). NO_LEAK_OBSERVED verdict. Scanner controls passed. vLLM canary + K8s manifests written. Instance stopped post-experiment. | experiments/t4-remanence/COMPREHENSIVE_EXPERIMENT_RESULTS.md |
 
 ---
-*Last updated: Phase 4 EXECUTED — Paper Metrics Drafted — 2026-09-24*
+*Last updated: All Phases COMPLETE — T4 Formal Experiment VALIDATED — 2026-10-05*

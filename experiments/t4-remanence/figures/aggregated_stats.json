@@ -1,0 +1,68 @@
+{
+  "verdict": "NO_LEAK_OBSERVED",
+  "controls_passed": true,
+  "configs": {
+    "baseline": {
+      "n": 5,
+      "n_ok": 5,
+      "n_errors": 0,
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.43449149475208104
+      ],
+      "rule_of_three_upper": 0.6,
+      "total_exact_blocks": 0,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "lr_min": 0.0,
+      "nonzero_fraction_mean": 0.0,
+      "nonzero_fraction_max": 0.0,
+      "page_entropy_mean_across_trials": 0.0,
+      "experiment_type": "cross_process",
+      "config_sample": {
+        "name": "baseline",
+        "size_bytes": 1073741824,
+        "exit_mode": "clean",
+        "delay_s": 0.0,
+        "alloc_style": "single",
+        "probe_mode": "fixed_size",
+        "probe_backend": "torch",
+        "victim_backend": "torch",
+        "description": "Baseline: 1 GiB, clean exit, 0 ms delay, single alloc"
+      }
+    },
+    "same_process_reuse": {
+      "n": 5,
+      "n_ok": 5,
+      "n_errors": 0,
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.43449149475208104
+      ],
+      "rule_of_three_upper": 0.6,
+      "total_exact_blocks": 0,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "lr_min": 0.0,
+      "nonzero_fraction_mean": 0.0,
+      "nonzero_fraction_max": 0.0,
+      "page_entropy_mean_across_trials": 0.0,
+      "experiment_type": "same_process_reuse",
+      "config_sample": {
+        "name": "same_process_reuse",
+        "size_bytes": 1073741824,
+        "exit_mode": "same_process",
+        "delay_s": 0.0,
+        "alloc_style": "single",
+        "probe_mode": "fixed_size",
+        "probe_backend": "torch",
+        "victim_backend": "torch",
+        "description": "Intra-process control: alloc -> write -> free -> realloc -> scan"
+      }
+    }
+  }
+}

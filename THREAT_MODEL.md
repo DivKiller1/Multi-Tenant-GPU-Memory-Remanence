@@ -8,7 +8,7 @@ This document formally maps the Identity-Bound Cross-Plane Security Control arch
 LeftoverLocals demonstrated that VRAM structures on specific consumer GPUs (Apple, AMD, Qualcomm) could be read by a secondary process if the memory was not securely zeroed by the driver upon context switch.
 
 **Our Architecture's Stance:**
-Phase 1 empirical testing on an NVIDIA RTX 3050 Laptop GPU demonstrated a Lexical Recovery (LR) rate of 0.0%, confirming that patched NVIDIA drivers perform implicit page-zeroing (`cudaFree`). However, because hardware architectures and driver versions are heterogeneous across cloud providers, our architecture **does not assume** this protection. 
+Phase 1 formal pre-registered empirical testing on an **NVIDIA Tesla T4** (AWS g4dn.xlarge, Driver 580.178.04) and a secondary local pilot on an NVIDIA GeForce RTX 2050 demonstrated a Lexical Recovery (LR) rate of 0.0% across all cross-process configurations (pre-registered verdict: `NO_LEAK_OBSERVED`), confirming that patched NVIDIA drivers perform cross-process page-zeroing at the kernel module level (`nvidia.ko` / `nvidia-uvm.ko`). An earlier preliminary run on a bare-metal NVIDIA RTX 3050 Laptop GPU produced the same result. However, because hardware architectures and driver versions are heterogeneous across cloud providers, our architecture **does not assume** this protection.
 
 The Admission Gate (Phase 3) enforces a *Verifiable Sanitization* pass whenever the prior tenant's behavioural anomaly (CPSI) breaches the required threshold, effectively treating the driver-level threat as conditional and neutralizing it dynamically.
 
@@ -40,10 +40,10 @@ The Pre-Execution Resource Anomaly Index (PERAI) tracks the predicted compute co
 The following strict limitations govern the interpretation of this project's empirical results:
 
 ### Hardware Limitation
-The physical remanence experiment was performed strictly on an NVIDIA RTX 3050 Laptop GPU and yielded zero observed Lexical Recovery.
+The formal pre-registered physical remanence experiment was performed on an **NVIDIA Tesla T4** (AWS g4dn.xlarge, Driver 580.178.04, Linux Kernel 6.8.0-1066-aws), with a secondary local pilot on an NVIDIA GeForce RTX 2050 (Driver 555.97, WDDM). An earlier preliminary run on a bare-metal NVIDIA GeForce RTX 3050 Laptop GPU also yielded zero Lexical Recovery. All three configurations produced `NO_LEAK_OBSERVED` (LR = 0.000000 on all cross-process configurations).
 
 ### GPU-Family and Driver Limitation
-The remanence results obtained on the RTX 3050 do not generalize to all accelerators. Remanence behavior heavily depends on specific driver behavior, firmware versions, and architectural isolation configurations.
+The remanence results obtained on the Tesla T4 (Driver 580.178.04) and RTX 2050 (Driver 555.97) do not generalize to all accelerators. Remanence behavior heavily depends on specific driver behavior, firmware versions, and architectural isolation configurations. Results are scoped explicitly to the tested hardware-driver-kernel combinations documented in `experiments/t4-remanence/COMPREHENSIVE_EXPERIMENT_RESULTS.md`.
 
 ### Simulated-Control Limitation
 Because physical remanence on the evaluation hardware was identically zero, the effectiveness of the *sanitization* routines (e.g., VRAM flushing) in Phase 3 is evaluated via simulated control-flow verification logic, rather than a secondary physical recovery demonstration.

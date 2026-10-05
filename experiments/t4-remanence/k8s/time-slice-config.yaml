@@ -1,0 +1,23 @@
+# k8s/time-slice-config.yaml
+# NVIDIA GPU time-slicing configuration for k3s + device plugin.
+# Apply this ConfigMap to enable 4 virtual GPU replicas on the T4.
+#
+# Steps:
+#   1. kubectl apply -f time-slice-config.yaml
+#   2. kubectl apply -f device-plugin-daemonset.yaml
+#   3. kubectl apply -f victim-pod.yaml
+#   4. Wait for victim to complete, then: kubectl apply -f probe-pod.yaml
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nvidia-device-plugin-config
+  namespace: kube-system
+data:
+  config.yaml: |
+    version: v1
+    sharing:
+      timeSlicing:
+        resources:
+          - name: nvidia.com/gpu
+            replicas: 4

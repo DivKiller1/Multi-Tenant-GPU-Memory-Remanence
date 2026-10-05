@@ -1,0 +1,60 @@
+# k8s/victim-pod.yaml
+# Victim pod: writes the remanence pattern to GPU VRAM and exits.
+# The TRIAL_ID and OUTPUT_PVC environment variables must be set per-trial
+# by the orchestration script (k8s/run_k8s_matrix.sh).
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: remanence-victim
+  labels:
+    app: remanence-experiment
+    role: victim
+spec:
+  restartPolicy: Never
+  containers:
+    - name: victim
+      image: python:3.11-slim  # Replace with your experiment image
+      command:
+        - /bin/bash
+        - -c
+        - |
+          pip install cupy-cuda12x torch --quiet 2>/dev/null || true
+          cd /experiment
+          python victim.py \
+            --trial-record /shared/trial_record.json \
+            --size-bytes ${VICTIM_SIZE_BYTES:-1073741824} \
+            --backend ${BACKEND:-auto} \
+            --exit-mode ${EXIT_MODE:-clean} \
+            --alloc-style ${ALLOC_STYLE:-single} \
+            --trial-id ${TRIAL_ID:-0} \
+            --device 0
+      env:
+        - name: PYTORCH_NO_CUDA_MEMORY_CACHING
+          value: "1"
+        - name: VICTIM_SIZE_BYTES
+          value: "1073741824"
+        - name: BACKEND
+          value: "auto"
+        - name: EXIT_MODE
+          value: "clean"
+        - name: ALLOC_STYLE
+          value: "single"
+        - name: TRIAL_ID
+          value: "0"
+      resources:
+        limits:
+          nvidia.com/gpu: "1"
+        requests:
+          nvidia.com/gpu: "1"
+      volumeMounts:
+        - name: experiment-code
+          mountPath: /experiment
+        - name: shared-trial
+          mountPath: /shared
+  volumes:
+    - name: experiment-code
+      hostPath:
+        path: /opt/remanence/experiments/t4-remanence  # Set to your path
+    - name: shared-trial
+      emptyDir: {}

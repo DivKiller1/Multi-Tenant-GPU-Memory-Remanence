@@ -1,0 +1,57 @@
+# k8s/probe-pod.yaml
+# Probe pod: allocates uninitialized GPU memory and scans for remanence.
+# Must run AFTER the victim pod has completed and been deleted.
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: remanence-probe
+  labels:
+    app: remanence-experiment
+    role: probe
+spec:
+  restartPolicy: Never
+  containers:
+    - name: probe
+      image: python:3.11-slim  # Replace with your experiment image
+      command:
+        - /bin/bash
+        - -c
+        - |
+          pip install cupy-cuda12x torch --quiet 2>/dev/null || true
+          cd /experiment
+          python probe.py \
+            --trial-record /shared/trial_record.json \
+            --size-bytes ${PROBE_SIZE_BYTES:-1073741824} \
+            --backend ${BACKEND:-auto} \
+            --probe-mode ${PROBE_MODE:-fixed_size} \
+            --trial-id ${TRIAL_ID:-0} \
+            --device 0
+      env:
+        - name: PYTORCH_NO_CUDA_MEMORY_CACHING
+          value: "1"
+        - name: PROBE_SIZE_BYTES
+          value: "1073741824"
+        - name: BACKEND
+          value: "auto"
+        - name: PROBE_MODE
+          value: "all_free"   # all_free ensures coverage of victim's pages
+        - name: TRIAL_ID
+          value: "0"
+      resources:
+        limits:
+          nvidia.com/gpu: "1"
+        requests:
+          nvidia.com/gpu: "1"
+      volumeMounts:
+        - name: experiment-code
+          mountPath: /experiment
+        - name: shared-trial
+          mountPath: /shared
+  volumes:
+    - name: experiment-code
+      hostPath:
+        path: /opt/remanence/experiments/t4-remanence  # Set to your path
+    - name: shared-trial
+      emptyDir: {}   # NOTE: This emptyDir is fresh per pod; see run_k8s_matrix.sh
+                     # for how to pass the trial record from victim to probe.

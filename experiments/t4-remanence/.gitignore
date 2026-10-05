@@ -1,0 +1,11 @@
+# Ignore raw results (large JSONL files) from git by default.
+# Remove or edit this to commit specific result files.
+results/raw/*.jsonl
+results/raw/*.json
+figures/*.png
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+logs/
+/tmp/
