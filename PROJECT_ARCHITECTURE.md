@@ -200,6 +200,10 @@ Secondary: NVIDIA GeForce RTX 2050 (local pilot)
 Driver  : 555.97 (WDDM) | CUDA 12.4
 Result  : LR = 0.000000 across all cross-process configurations (controls PASSED)
 
+Cross-Architecture Replications:
+  A100 PCIe-40GB : Driver 595.71.05 | CUDA 13.2 | ECC Enabled | Ampere (SM 8.0) | LR = 0.000000
+  RTX 4090       : Driver current   | Ada Lovelace (SM 8.9)   | LR = 0.000000
+
 Preliminary: NVIDIA GeForce RTX 3050 Laptop GPU (bare-metal, PyTorch)
 Result  : Mean LR = 0.0% across 3 OS-process-boundary trials (268,435,456 bytes/run)
 

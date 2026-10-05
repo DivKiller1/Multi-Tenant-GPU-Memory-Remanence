@@ -155,18 +155,24 @@ A: This project is not claiming to discover a new attack — the vulnerability c
 - **Orchestration:** k3s, not full EKS (saves the flat ~$73/month EKS control-plane fee, unnecessary for a single-node testbed).
 - **T4 instance:** `i-0cdaafa7d0b9f5a2a`, region `ap-south-1`, state: `stopped`.
 
-### GPU Experiment Results (T4 Formal, Pre-Registered)
-- **Pre-registered verdict:** `NO_LEAK_OBSERVED` (Driver 580.178.04, CUDA 13.0, Kernel 6.8.0-1066-aws)
+### GPU Experiment Results (Pre-Registered & Cross-Architecture)
+- **Pre-registered verdict:** `NO_LEAK_OBSERVED` on AWS Tesla T4 (Driver 580.178.04, CUDA 13.0, Kernel 6.8.0-1066-aws)
 - **Cross-process LR:** 0.000000 across all configurations (baseline, exit_sigkill, probe_all_free_vram, concurrent_victim_alive)
 - **Intra-process control:** LR=1.000000 (`same_process_reuse`) — proves scanner is valid and the driver zeroes cross-process pages only
 - **Largest probe:** `probe_all_free_vram` — 13,616 MiB scanned, 3,485,888 pages, 0 matches
+- **Cross-Architecture Replication:**
+  - **A100-PCIE-40GB:** $LR = 0.000000$ (Ampere SM 8.0, Driver 595.71.05, CUDA 13.2, ECC enabled hardware scrubbing)
+  - **RTX 4090:** $LR = 0.000000$ (Ada Lovelace SM 8.9)
+  - **RTX 2050 (local pilot) & RTX 3050:** $LR = 0.000000$
 
 ### CPSI / Agent Evaluation Results
-- **Full CPSI ROC-AUC:** 0.8741 (internal synthetic test set, 1,000 cases)
+- **Full CPSI ROC-AUC:** 0.8741 (internal synthetic test set, 1,000 cases; calibrated threshold)
 - **Full CPSI PR-AUC:** 0.9761
 - **Full CPSI Recall:** 0.6579 (at evaluated threshold, FPR=0.0)
 - **Agent+Resource (best recall):** Recall=0.7318, FPR=0.0559
-- **AgentDojo Full CPSI:** ROC-AUC=1.0000, Recall=1.0 (6,775/6,775 attacks detected)
+- **AgentDojo Full CPSI (Calibrated):** ROC-AUC=1.0000, Recall=1.0 at FPR=0.0 (6,775/6,775 attacks detected)
+- **Real-Workload vLLM (RTX 4090):** 1,000 ShareGPT sessions evaluated under vLLM serving
+- **Model Scale Generalizability:** Zephyr-7B-beta (196 sessions, $\text{FPR} = 0.0\%$, mean CDDI = 0.2663; confirms conservative scoring at 7B scale)
 - **Unique cross-plane preventions:** 58 unsafe tenant transitions prevented by combined planes only (Resource+Infrastructure pair)
-- **PERAI accuracy:** 95.03%
+- **PERAI accuracy:** 95.03% (mean estimation error 4.97%)
 - **TTSO (Tenant Transition Setup Overhead):** Mean=0.0860 ms, P99=0.4494 ms

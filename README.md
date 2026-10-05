@@ -47,14 +47,19 @@ Multi-Tenant-GPU-Memory-Remanence/
 │
 ├── experiments/
 │   ├── gpu-baseline/                   # Preliminary bare-metal experiments (RTX 3050, LR=0.0)
-│   └── t4-remanence/                   # Formal pre-registered T4 experiment suite
-│       ├── PREREGISTRATION.md          # Fixed pre-registered trial rules and hypotheses
-│       ├── COMPREHENSIVE_EXPERIMENT_RESULTS.md # Detailed 10-trial pilot report
-│       ├── remlib/                     # Cryptographic pattern generator & CuPy allocator
-│       ├── results/                    # Environment manifests, validation logs & figures
-│       ├── vllm_canary/                # vLLM realistic workload canary
-│       └── k8s/                        # Time-sliced Kubernetes manifests
+│   ├── t4-remanence/                   # Formal pre-registered T4 experiment suite
+│   │   ├── PREREGISTRATION.md          # Fixed pre-registered trial rules and hypotheses
+│   │   ├── COMPREHENSIVE_EXPERIMENT_RESULTS.md # Detailed 10-trial pilot report
+│   │   ├── remlib/                     # Cryptographic pattern generator & CuPy allocator
+│   │   ├── results/                    # Environment manifests, validation logs & figures
+│   │   ├── vllm_canary/                # vLLM realistic workload canary
+│   │   └── k8s/                        # Time-sliced Kubernetes manifests
+│   ├── real_workload/                  # Real vLLM serving on RTX 4090 (ShareGPT, Zephyr-7B, TinyLlama)
+│   ├── baselines/                      # Heuristic baseline comparison (length, keyword, frequency)
+│   ├── h5/                             # Bootstrap confidence intervals for Hypothesis H5
+│   └── perai/                          # Resource estimation baseline comparisons
 │
+├── MATRIX PROOF/                       # 27 execution proof screenshots across cloud & local GPUs
 ├── gateway/                            # Semantic Plane Security Gateway
 │   ├── tool_gateway.py                 # Multi-plane agent gateway (AADV, CDDI, PERAI, RVS)
 │   ├── perai.py                        # Pre-Execution Resource Amplification Index
@@ -122,13 +127,15 @@ python evaluation/cross_plane_ablation.py
 
 | Evaluation Dimension | Metric | Observed Value |
 |---|---|---|
-| **Remanence (Cross-Process)** | Lexical Recovery ($LR$) | $0.000000$ (`NO_LEAK_OBSERVED` on Tesla T4 & RTX 2050) |
-| **Remanence (Intra-Process)** | Lexical Recovery ($LR$) | $1.000000$ (16,777,216 matched blocks in CuPy context) |
-| **Resource Estimation** | PERAI Accuracy | $95.03\%$ (mean estimation error 4.97%) |
-| **Internal Test Set** | Full CPSI ROC-AUC | $0.8741$ ($PR\text{-}AUC = 0.9761$) |
-| **External Benchmark** | AgentDojo ROC-AUC | $1.0000$ ($100\%$ attack recall, 6,775 attacks prevented) |
-| **Unique Prevention** | Cross-Plane Admissions Prevented | **58 unsafe transitions** (missed by all isolated single planes) |
-| **Transition Latency** | Mean Setup Overhead (TTSO) | **0.0860 ms** (P99 = 0.4494 ms) |
+| **Remanence (Cross-Architecture)** | Lexical Recovery ($LR$) | $0.000000$ (`NO_LEAK_OBSERVED` replicated across **A100 PCIe-40GB, RTX 4090, Tesla T4, RTX 2050, and RTX 3050**) |
+| **Remanence (Intra-Process Control)** | Lexical Recovery ($LR$) | $1.000000$ (16,777,216 matched blocks in CuPy context; proves uninitialized allocation retains memory) |
+| **Resource Estimation** | PERAI Accuracy | $95.03\%$ (mean estimation error 4.97% against empirical cost) |
+| **Internal Synthetic Test Set** | Full CPSI ROC-AUC | $0.8741$ ($PR\text{-}AUC = 0.9761$; calibrated Max-F1 threshold) |
+| **External AgentDojo (Calibrated)** | Attack Recall / FPR | $\text{Recall} = 1.0000$ at $\text{FPR} = 0.0000$ (6,775 of 6,775 attacks detected post $n=62$ recalibration) |
+| **Unique Prevention (H5)** | Cross-Plane Admissions Prevented | **58 unsafe transitions** (missed by all isolated single planes; Resource+Infra interaction) |
+| **Real Workload (TinyLlama)** | ShareGPT Sessions on RTX 4090 | 1,000 real-world sessions evaluated under vLLM serving |
+| **Model Scale (Zephyr-7B-beta)** | 7B Parameter Generalizability | 196 sessions, $\text{FPR} = 0.0000$, mean CDDI = 0.2663 (proves conservative scoring at 7B scale) |
+| **Transition Setup Latency (TTSO)** | Mean Handover Overhead | **0.0860 ms** (P99 = 0.4494 ms; compatible with real-time cloud SLA constraints) |
 
 ---
 
