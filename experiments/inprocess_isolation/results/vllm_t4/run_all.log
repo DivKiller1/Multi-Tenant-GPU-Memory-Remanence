@@ -1,0 +1,71 @@
+[none 1/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 2/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 3/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 4/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 5/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 6/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 7/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 8/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 9/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 10/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 11/30] A blocks=5 present: after A=1.00 after scrub=1.00 after B=0.20  B identical=True
+[none 12/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 13/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 14/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 15/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 16/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 17/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 18/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 19/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 20/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 21/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 22/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 23/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 24/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 25/30] A blocks=5 present: after A=1.00 after scrub=1.00 after B=0.20  B identical=True
+[none 26/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 27/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 28/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 29/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+[none 30/30] A blocks=6 present: after A=1.00 after scrub=1.00 after B=0.33  B identical=True
+wrote /home/ubuntu/ip/results/vllm_none_20261127T094836Z.jsonl
+[scrub 1/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 2/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 3/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 4/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 5/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 6/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 7/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 8/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 9/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 10/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 11/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 12/30] A blocks=5 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 13/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 14/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 15/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 16/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 17/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 18/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 19/30] A blocks=5 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 20/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 21/30] A blocks=5 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 22/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 23/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 24/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 25/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 26/30] A blocks=5 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 27/30] A blocks=5 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 28/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 29/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+[scrub 30/30] A blocks=6 present: after A=1.00 after scrub=0.00 after B=0.00  B identical=True
+wrote /home/ubuntu/ip/results/vllm_scrub_20261127T094917Z.jsonl
+{"gpu": "Tesla T4", "torch": "2.4.0+cu121", "vllm": "0.6.3.post1", "model": "Qwen/Qwen2.5-0.5B-Instruct", "num_gpu_blocks": 23532, "block_size": 16, "layers": 24, "kv_cache_bytes": 4626579456}
+{'rep': 0, 'scrub': 'off', 'seconds': 1.0980736489998435, 'tokens': 1762, 'tok_per_s': 1604.628252034715}
+{'rep': 0, 'scrub': 'on', 'seconds': 1.084764314999802, 'tokens': 1762, 'tok_per_s': 1624.3159695019294}
+{'rep': 1, 'scrub': 'off', 'seconds': 1.0851303689998986, 'tokens': 1762, 'tok_per_s': 1623.7680285585711}
+{'rep': 1, 'scrub': 'on', 'seconds': 1.1171221839999816, 'tokens': 1762, 'tok_per_s': 1577.2670395739174}
+{'rep': 2, 'scrub': 'off', 'seconds': 1.0796914249999645, 'tokens': 1762, 'tok_per_s': 1631.9477576660925}
+{'rep': 2, 'scrub': 'on', 'seconds': 1.0976770329998544, 'tokens': 1762, 'tok_per_s': 1605.208041189137}
+wrote /home/ubuntu/ip/results/vllm_bench_20261127T094957Z.json
+ALL_DONE
