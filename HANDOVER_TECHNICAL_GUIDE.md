@@ -60,7 +60,7 @@ Create `experiments/t4-remanence/run_inprocess_canary.py`:
 ### In `evaluation/dataset_generator.py` and `evaluation/weighted_cpsi.py`:
 * Currently, synthetic dataset generator scripts assign risk labels based on rule heuristics, and then the evaluation script evaluates the model against those same heuristics.
 * **Fix:** Separate the test set into real benchmark traces (e.g. standard AgentDojo benchmark traces) and calibrate the AADV/CDDI gateway on genuine held-out evaluation datasets.
-* **Resolve ROC-AUC Discrepancy:** `agentdojo_eval.json` recorded ROC-AUC 0.5 (random guess) under uncalibrated thresholds, whereas paper drafts claimed 1.0. Calibrate thresholds on validation split and report the true held-out test ROC-AUC.
+* **Resolve ROC-AUC Discrepancy:** `archive/root_results_oct2026/agentdojo_eval.json` recorded ROC-AUC 0.5 (random guess) under uncalibrated thresholds, whereas paper drafts claimed 1.0. Calibrate thresholds on validation split and report the true held-out test ROC-AUC.
 
 ---
 

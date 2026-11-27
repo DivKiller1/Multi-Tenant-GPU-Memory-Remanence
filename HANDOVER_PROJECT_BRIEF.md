@@ -62,7 +62,7 @@ d:\Multi-Tenant-GPU-Memory-Remanence\
 ├── Project docs/                        # Formal capstone milestone documentation (Docs 01–07)
 ├── README.md                            # High-level repo summary
 ├── THREAT_MODEL.md                      # Security trust boundaries
-└── PROGRESS_TRACKER.md                  # Detailed task completion log
+└── archive/                             # Superseded CPSI-era material (see archive/README.md)
 ```
 
 ---
@@ -93,6 +93,6 @@ Status as of 2026-11-26 (see `HANDOVER_INDEX.md` §3a):
 
 1. ~~Fix pattern generator~~: **done** (Amendment 003; vectorised and byte-identical, not seed tiling). **Next:** rerun `size_85pct_vram` and `alloc_fragmented` (n = 30) on a Tesla T4.
 2. ~~Task 4 Part B~~: **done** on the RTX 2050 (HuggingFace, Qwen2.5-0.5B), with the `TenantIsolation` fix and its overhead measured (`experiments/inprocess_isolation/`).
-3. ~~Align Project Docs 01–07~~: **done**, plus README and THREAT_MODEL. Still unaligned: `PAPER_RESULTS_SECTION.md`, `PROJECT_ARCHITECTURE.md`, `PROGRESS_TRACKER.md`, `research/`, `srs_document/`.
+3. ~~Align Project Docs 01–07~~: **done**, plus README and THREAT_MODEL. Superseded files moved to `archive/`; still unaligned: `srs_document/`.
 4. ~~Gateway evaluation circularity~~: **audited**; leaked metrics withdrawn; label-blind AgentDojo evaluation added (`evaluation/EVALUATION_VALIDITY_AUDIT.md`).
 5. ~~CUDA MPS~~: **withdrawn** (n = 5).

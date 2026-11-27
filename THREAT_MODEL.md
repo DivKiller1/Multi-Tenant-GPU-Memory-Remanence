@@ -40,7 +40,7 @@ Tested stack for B1–B3: NVIDIA Tesla T4 (AWS g4dn.xlarge), driver **595.91.07*
 
 ## 4. Limitations
 
-* **Hardware scope.** One formal platform (T4, driver 595.91.07). A100, RTX 4090 and RTX 2050 results are single spot-check runs. The early "RTX 3050" runs in `PROGRESS_TRACKER.md` were recorded on the team's laptop, which `nvidia-smi` reports as an RTX 2050; that device label is unverified.
+* **Hardware scope.** One formal platform (T4, driver 595.91.07). A100, RTX 4090 and RTX 2050 results are single spot-check runs. The early "RTX 3050" runs in `archive/PROGRESS_TRACKER.md` were recorded on the team's laptop, which `nvidia-smi` reports as an RTX 2050; that device label is unverified.
 * **Statistical scope.** Fixed-size-probe configurations have ≈ 9.3% probability of zero overlap in 30 trials, so they are weak evidence on their own. The ≤ 3.3% bound rests on the 90 all-free-VRAM trials.
 * **Reruns.** `size_85pct_vram` and `alloc_fragmented` timed out in October; after the generator fix they were rerun in November on driver 595.112.07 (30/30 valid each, 0 matches) and are reported as a separate environment. The MPS study was withdrawn at n = 5.
 * **In-process scope.** The serving-loop test uses one small model (Qwen2.5-0.5B) on one consumer GPU (RTX 2050) with HuggingFace `generate`; vLLM/TGI manage KV memory differently and are untested. The attacker is code inside the server process, not a remote API client.

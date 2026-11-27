@@ -40,7 +40,7 @@ The gateway (`gateway/`) checks every tool call against an identity and privileg
 | PyTorch allocator multi-tenancy (Task 4A) | 150/150 reuse trials LR = 1.000; 30/30 larger-request trials LR = 0.000 | `results/raw/task4_allocator_20261006T151854Z.jsonl` |
 | `size_85pct_vram`, `alloc_fragmented` | Oct: 60 timeouts. After the generator fix, Nov rerun (driver 595.112.07): 30/30 valid each, 0 matches (weak evidence; reported separately) | Amendment 003 §1, §4 |
 | CUDA MPS study | Withdrawn (5 of 30 trials completed, 0 matches) | Amendment 003 §2 |
-| Spot checks, other GPUs | A100 PCIe-40GB (2 runs), RTX 4090 (1 run), RTX 2050 local pilot: LR = 0 (single runs, not n = 30 studies) | `PROGRESS_TRACKER.md` |
+| Spot checks, other GPUs | A100 PCIe-40GB (2 runs), RTX 4090 (1 run), RTX 2050 local pilot: LR = 0 (single runs, not n = 30 studies) | `archive/PROGRESS_TRACKER.md` |
 | Gateway, AgentDojo label-blind | ROC-AUC 0.515 (injection present), 0.676 (injection succeeded); FPR 55.7% | `external_validation/results/label_blind_agentdojo.json` |
 | Gateway, vLLM real workload (timing CDDI) | FPR 1.53%; sweep-probe TPR 42.5% (5 q) / 77.5% (10 q); burst & oracle 0% | `experiments/real_workload/` |
 | Gateway per-call overhead | mean 0.0860 ms, P99 0.4494 ms (single client) | `evaluation/benchmark_overhead.py` |
@@ -71,7 +71,10 @@ Multi-Tenant-GPU-Memory-Remanence/
 ├── external_validation/          # AgentDojo; run_label_blind_agentdojo.py is canonical
 ├── crossplane/, gateway/admission_gate.py, gateway/cpsi.py
 │                                 # Earlier admission-gate / CPSI prototype (retained, not a claimed contribution)
-└── deployment/                   # Docker & Kubernetes manifests
+├── deployment/                   # Docker & Kubernetes manifests
+├── paper/draft.md                # Paper draft
+├── dashboard/                    # Results dashboard (gpu_tenant_isolation.html)
+└── archive/                      # Superseded CPSI-era material (see archive/README.md)
 ```
 
 ---

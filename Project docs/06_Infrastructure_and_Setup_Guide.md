@@ -89,7 +89,7 @@ All results run directly on the EC2 host (no Kubernetes). Values come from the e
 | GPU | Driver | Use |
 |---|---|---|
 | NVIDIA GeForce RTX 2050 Laptop (4,096 MiB, Windows 11 WDDM) | 555.97 at pilot (Oct 2026); **621.24** as of 2026-11-26 | Local pilot (`results/pilot_v1/env_20261004T122220Z.json`); Amendment 003 equivalence test and smoke run |
-| "RTX 3050 Laptop" (as recorded in `PROGRESS_TRACKER.md`, 3 runs, 2026-09-23) | — | Early baseline. The team's laptop reports as an RTX 2050; this label is unverified |
+| "RTX 3050 Laptop" (as recorded in `archive/PROGRESS_TRACKER.md`, 3 runs, 2026-09-23) | — | Early baseline. The team's laptop reports as an RTX 2050; this label is unverified |
 | NVIDIA A100 PCIe-40GB | 595.71.05 | 2 spot-check runs, LR = 0 |
 | NVIDIA GeForce RTX 4090 (vast.ai) | not recorded | 1 spot-check run, LR = 0; vLLM real-workload evaluation |
 
