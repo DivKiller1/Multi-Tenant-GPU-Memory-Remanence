@@ -1,120 +1,83 @@
 % ==============================================================================
-% DIAGRAM 3: ACTIVITY DIAGRAM (DUAL-PLANE LIFECYCLE)
+% DIAGRAM 3: ACTIVITY DIAGRAM
 % ==============================================================================
 % Preamble requirements:
 % \usepackage{tikz}
-% \usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc}
+% \usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc, backgrounds}
 
 \begin{figure}[h!]
 \centering
-\resizebox{\textwidth}{!}{
+\resizebox{0.95\textwidth}{!}{
 \begin{tikzpicture}[
     font=\footnotesize,
-    startstop/.style={
-        draw, thick, circle, fill=black, minimum size=0.4cm, inner sep=0pt
-    },
-    endstop/.style={
-        draw, thick, double, circle, fill=black, minimum size=0.4cm, inner sep=0pt
-    },
-    activity/.style={
-        draw, thick, rounded corners=4pt, fill=white, align=center, inner sep=5pt,
-        minimum width=3.0cm, minimum height=0.7cm
-    },
-    decision/.style={
-        draw, thick, diamond, aspect=2, fill=gray!10, align=center, inner sep=2pt, font=\scriptsize
-    },
-    flow/.style={
-        ->, >=Stealth, thick
-    }
+    node distance=0.55cm,
+    act/.style={draw, thick, rounded corners=6pt, align=center, fill=white, minimum width=4.4cm, minimum height=0.8cm},
+    dec/.style={draw, thick, diamond, aspect=2.4, align=center, fill=gray!8, inner sep=1pt},
+    start/.style={draw, fill=black, circle, minimum size=0.35cm},
+    stop/.style={draw, thick, circle, minimum size=0.45cm, path picture={\fill (path picture bounding box.center) circle (0.13cm);}},
+    flow/.style={-{Stealth}, thick},
+    lane/.style={draw, dashed, rounded corners, inner sep=8pt}
 ]
 
-% ==================== SUB-DIAGRAM 3A: GPU LIFECYCLE ====================
-\node[font=\bfseries\normalsize] (titleA) at (-4.5, 9.8) {3A: GPU VRAM Handover \& Sanitization Flow};
+% ---------------- Lane A: serving request with TenantIsolation ----------------
+\node[start] (s1) at (0, 0) {};
+\node[act, below=of s1] (a1) {Receive \texttt{POST /generate}\\(tenant, prompt)};
+\node[act, below=of a1] (a2) {Acquire GPU lock};
+\node[act, below=of a2] (a3) {Tokenise prompt;\\\texttt{model.generate()}};
+\node[act, below=of a3] (a4) {Decode reply; drop tensors\\(blocks return to allocator cache)};
+\node[dec, below=of a4] (d1) {Isolation\\enabled?};
+\node[act, below left=0.7cm and -0.6cm of d1] (a5) {Synchronize device;\\read \texttt{memory\_snapshot()}};
+\node[act, below=of a5] (a6) {\texttt{cudaMemset(0)} on every\\inactive block};
+\node[act, below right=0.7cm and -0.6cm of d1] (a7) {Leave cached blocks\\as they are \textbf{(dirty)}};
+\node[act, below=2.4cm of d1] (a8) {Release GPU lock;\\return reply};
+\node[stop, below=of a8] (e1) {};
 
-\node[startstop] (startA) at (-4.5, 9.0) {};
-\node[activity] (actA1) at (-4.5, 8.1) {Tenant A Pod Terminates\\(Releases Time-Sliced GPU)};
-\node[activity] (actA2) at (-4.5, 6.9) {K8s Controller Intercepts Event\\Query Prior Session State};
-\node[activity] (actA3) at (-4.5, 5.7) {Compute Unified Risk:\\$CPSI = \max(\text{CDDI, RVS, Budget, LR})$};
-\node[decision] (decA1) at (-4.5, 4.3) {$CPSI \ge 0.40$?};
+\draw[flow] (s1) -- (a1);
+\draw[flow] (a1) -- (a2);
+\draw[flow] (a2) -- (a3);
+\draw[flow] (a3) -- (a4);
+\draw[flow] (a4) -- (d1);
+\draw[flow] (d1) -| node[above, pos=0.2] {yes} (a5);
+\draw[flow] (d1) -| node[above, pos=0.2] {no} (a7);
+\draw[flow] (a5) -- (a6);
+\draw[flow] (a6) |- (a8);
+\draw[flow] (a7) |- (a8);
+\draw[flow] (a8) -- (e1);
 
-% Branch: Dirty -> Sanitize
-\node[activity] (actA4) at (-6.5, 2.9) {Apply Node Taint:\\\texttt{gpu-state=dirty:NoSchedule}};
-\node[activity] (actA5) at (-6.5, 1.7) {Dispatch Sanitization Job\\(\texttt{cudaMemset} Zeroes VRAM)};
-\node[activity] (actA6) at (-6.5, 0.5) {Execute Streaming Probe\\(Measure Post-Scrub $LR$)};
-\node[decision] (decA2) at (-6.5, -0.9) {$LR = 0.000000$?};
+% ---------------- Lane B: gateway per-call check ----------------
+\node[start] (s2) at (8.6, 0) {};
+\node[act, below=of s2] (b1) {Agent issues tool call};
+\node[act, below=of b1] (b2) {Compute AADV\\(scope, privilege, identity, ...)};
+\node[dec, below=of b2] (d2) {Hard\\violation?};
+\node[act, below=of d2] (b3) {CDDI $\ge 0.40$ or\\PERAI over limit?};
+\node[act, below=of b3] (b4) {Execute tool;\\RVS scan of output};
+\node[dec, below=of b4] (d3) {RVS\\$\ge 0.30$?};
+\node[act, below left=0.6cm and -1.2cm of d3] (b5) {Return output\\(ALLOW / WARN)};
+\node[act, below right=0.6cm and -1.2cm of d3] (b6) {QUARANTINE};
+\node[act, right=0.8cm of d2] (b7) {BLOCK};
+\node[stop, below=2.0cm of d3] (e2) {};
 
-\node[activity] (actA_fail) at (-8.5, -2.1) {Lock Node / Alert Admin\\(Handover DENIED)};
-\node[endstop] (endA_fail) at (-8.5, -3.2) {};
+\draw[flow] (s2) -- (b1);
+\draw[flow] (b1) -- (b2);
+\draw[flow] (b2) -- (d2);
+\draw[flow] (d2) -- node[above] {yes} (b7);
+\draw[flow] (d2) -- node[right] {no} (b3);
+\draw[flow] (b3) -- node[right] {no} (b4);
+\draw[flow] (b3.east) -| node[right, pos=0.7] {yes} (b7.south);
+\draw[flow] (b4) -- (d3);
+\draw[flow] (d3) -| node[above, pos=0.2] {no} (b5);
+\draw[flow] (d3) -| node[above, pos=0.2] {yes} (b6);
+\draw[flow] (b5) |- (e2);
+\draw[flow] (b6) |- (e2);
 
-\node[activity] (actA7) at (-4.5, -2.1) {Remove Node Taint\\Mark Node \texttt{clean}};
-\node[activity] (actA8) at (-4.5, -3.3) {Grant Device Allocation Token\\Schedule Tenant B Pod};
-\node[endstop] (endA_ok) at (-4.5, -4.3) {};
-
-% Flows 3A
-\draw[flow] (startA) -- (actA1);
-\draw[flow] (actA1) -- (actA2);
-\draw[flow] (actA2) -- (actA3);
-\draw[flow] (actA3) -- (decA1);
-\draw[flow] (decA1) -- node[left, font=\scriptsize] {Yes (Dirty)} (-6.5, 4.3) -- (actA4);
-\draw[flow] (decA1) -- node[right, font=\scriptsize] {No ($<0.40$, Clean)} (-2.5, 4.3) |- (actA8);
-\draw[flow] (actA4) -- (actA5);
-\draw[flow] (actA5) -- (actA6);
-\draw[flow] (actA6) -- (decA2);
-\draw[flow] (decA2) -- node[left, font=\scriptsize] {No (Failed)} (-8.5, -0.9) -- (actA_fail);
-\draw[flow] (actA_fail) -- (endA_fail);
-\draw[flow] (decA2) -- node[right, font=\scriptsize] {Yes (Verified)} (-4.5, -0.9) -- (actA7);
-\draw[flow] (actA7) -- (actA8);
-\draw[flow] (actA8) -- (endA_ok);
-
-
-% ==================== SUB-DIAGRAM 3B: MCP PROXY FLOW ====================
-\node[font=\bfseries\normalsize] (titleB) at (4.5, 9.8) {3B: MCP Tool-Call Authorization Flow};
-
-\node[startstop] (startB) at (4.5, 9.0) {};
-\node[activity] (actB1) at (4.5, 8.1) {Agent Submits Tool-Call JSON-RPC\\(\texttt{POST /evaluate})};
-\node[activity] (actB2) at (4.5, 6.9) {Extract Identity \& Parameters\\Compute 6D $AADV$ Vector};
-\node[decision] (decB1) at (4.5, 5.5) {Hard Breach?\\($D_{\text{scope}} | D_{\text{priv}} | D_{\text{ident}} > 0$)};
-
-\node[decision] (decB2) at (4.5, 3.8) {Soft Divergence?\\($CDDI \ge 0.40$)};
-\node[activity] (actB_block) at (1.8, 4.6) {Drop Call Immediately\\Record Decision = \texttt{BLOCK}};
-\node[endstop] (endB_block) at (1.8, 3.4) {};
-
-\node[activity] (actB3) at (4.5, 2.3) {Estimate Compute Cost $\hat{C}$\\Check Quota Limits (PERAI)};
-\node[decision] (decB3) at (4.5, 0.9) {Budget Exceeded?\\($\hat{C} > 200 \lor \text{Total} > 500$)};
-
-\node[activity] (actB4) at (4.5, -0.5) {Dispatch Call to MCP Tool Server\\Capture Tool Response Payload};
-\node[activity] (actB5) at (4.5, -1.7) {Scan Output Data Residuals\\Compute $RVS = 0.6 \times SR + 0.4 \times SSR$};
-\node[decision] (decB4) at (4.5, -3.0) {$RVS \ge 0.30$?};
-
-\node[activity] (actB_quar) at (2.0, -3.9) {Suppress Secret Payload\\Decision = \texttt{QUARANTINE}};
-\node[activity] (actB_allow) at (4.5, -4.3) {Return Authorized Output\\Update Consumed Budget};
-\node[endstop] (endB_allow) at (4.5, -5.3) {};
-
-% Flows 3B
-\draw[flow] (startB) -- (actB1);
-\draw[flow] (actB1) -- (actB2);
-\draw[flow] (actB2) -- (decB1);
-\draw[flow] (decB1) -- node[above, font=\scriptsize] {Yes} (actB_block);
-\draw[flow] (decB1) -- node[right, font=\scriptsize] {No} (decB2);
-\draw[flow] (decB2) -- node[above, font=\scriptsize] {Yes} (actB_block);
-\draw[flow] (actB_block) -- (endB_block);
-\draw[flow] (decB2) -- node[right, font=\scriptsize] {No} (actB3);
-\draw[flow] (actB3) -- (decB3);
-\draw[flow] (decB3) -| node[above, font=\scriptsize] {Yes} (actB_block);
-\draw[flow] (decB3) -- node[right, font=\scriptsize] {No} (actB4);
-\draw[flow] (actB4) -- (actB5);
-\draw[flow] (actB5) -- (decB4);
-\draw[flow] (decB4) -- node[above, font=\scriptsize] {Yes} (actB_quar);
-\draw[flow] (decB4) -- node[right, font=\scriptsize] {No} (actB_allow);
-\draw[flow] (actB_quar) |- (endB_allow);
-\draw[flow] (actB_allow) -- (endB_allow);
-
-% Division Border
-\draw[dashed, thick, gray!40] (0, 10.2) -- (0, -5.5);
+\begin{scope}[on background layer]
+    \node[lane, fit=(s1) (a5) (a7) (e1), label={[font=\small\bfseries]above:A. Serving request with TenantIsolation}] {};
+    \node[lane, fit=(s2) (b5) (b6) (b7) (e2), label={[font=\small\bfseries]above:B. Gateway per-call check}] {};
+\end{scope}
 
 \end{tikzpicture}
 }
-\caption{System Activity Diagram: GPU Sanitization Lifecycle and Tool Authorization Flow}
+\caption{Activity Diagram: Serving Request with Scrub-on-Switch, and Gateway Per-Call Check}
 \label{fig:activity_diagram}
 \par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
 \end{figure}

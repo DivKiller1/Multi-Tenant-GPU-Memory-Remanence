@@ -1,5 +1,5 @@
 % ==============================================================================
-% DIAGRAM 6: STATE DIAGRAM (GPU MEMORY & POD SANITIZATION STATES)
+% DIAGRAM 6: STATE DIAGRAM (GPU memory block lifecycle)
 % ==============================================================================
 % Preamble requirements:
 % \usepackage{tikz}
@@ -7,98 +7,37 @@
 
 \begin{figure}[h!]
 \centering
-\resizebox{\textwidth}{!}{
+\resizebox{0.95\textwidth}{!}{
 \begin{tikzpicture}[
     font=\footnotesize,
-    state/.style={
-        draw, thick, rounded corners=6pt, fill=white, align=center, inner sep=6pt,
-        minimum width=3.2cm, minimum height=1.1cm
-    },
-    initialstate/.style={
-        draw, thick, circle, fill=black, minimum size=0.4cm, inner sep=0pt
-    },
-    finalstate/.style={
-        draw, thick, double, circle, fill=black, minimum size=0.4cm, inner sep=0pt
-    },
-    trans/.style={
-        ->, >=Stealth, thick
-    }
+    state/.style={draw, thick, rounded corners=8pt, align=center, fill=white, minimum width=3.6cm, minimum height=1.2cm},
+    bad/.style={state, fill=red!8},
+    good/.style={state, fill=green!8},
+    start/.style={draw, fill=black, circle, minimum size=0.35cm},
+    trans/.style={-{Stealth}, thick},
+    leak/.style={-{Stealth}, thick, red!70!black, dashed}
 ]
 
-% Initial State
-\node[initialstate] (init) at (-6.5, 6) {};
+\node[start] (init) at (-6.5, 2) {};
+\node[good] (clean) at (-3, 2) {\textbf{FREE\_CLEAN}\\no tenant data};
+\node[state] (active) at (3, 2) {\textbf{ACTIVE}($t$)\\in use by tenant $t$};
+\node[bad] (dirty) at (3, -2.5) {\textbf{CACHED\_DIRTY}($t$)\\freed; still holds $t$'s data};
+\node[bad] (released) at (-3, -2.5) {\textbf{RELEASED}($t$)\\returned to driver;\\not zeroed};
+\node[good] (otherproc) at (-3, -6.5) {\textbf{ACTIVE in other process}\\driver zeroed\\(0 matches / 420 trials)};
+\node[bad] (leaked) at (3, -6.5) {\textbf{ACTIVE}($u$) \textbf{with $t$'s data}\\leak if $u$ reads before writing\\(30/30 trials)};
 
-% States
-\node[state] (idle) at (-3.5, 6) {
-    \textbf{IDLE\_UNALLOCATED}\\
-    \textit{Node State: \texttt{clean}}\\
-    $LR = 0.0$, GPU Token Free
-};
-
-\node[state] (tenantA) at (3.5, 6) {
-    \textbf{TENANT\_A\_ACTIVE}\\
-    \textit{Pod A Running (vLLM)}\\
-    VRAM contains KV-cache \& weights
-};
-
-\node[state] (eval) at (3.5, 2.5) {
-    \textbf{EVALUATING\_CPSI}\\
-    \textit{Pod A Exits (Clean/SIGKILL)}\\
-    Compute $CPSI = \max(\text{CDDI, RVS, Bud, LR})$
-};
-
-\node[state] (tainted) at (-3.5, 2.5) {
-    \textbf{TAINTED\_DIRTY}\\
-    \textit{Node Taint: \texttt{NoSchedule}}\\
-    Condition: $CPSI \ge 0.40$
-};
-
-\node[state] (sanitize) at (-3.5, -1.5) {
-    \textbf{SANITIZING\_VRAM}\\
-    \textit{Cleanup Job Active}\\
-    Executing \texttt{cudaMemset()} on VRAM
-};
-
-\node[state] (verify) at (3.5, -1.5) {
-    \textbf{VERIFYING\_LR}\\
-    \textit{Probe Scanner Scanning}\\
-    Testing physical pages for patterns
-};
-
-\node[state] (denied) at (-6.5, -1.5) {
-    \textbf{ADMISSION\_DENIED}\\
-    \textit{Node Cordoned}\\
-    $LR > 0.000000$ (Leak Detected)
-};
-
-\node[state] (tenantB) at (3.5, -5.0) {
-    \textbf{TENANT\_B\_ACTIVE}\\
-    \textit{Token Issued to Tenant B}\\
-    Clean Context Bound to GPU
-};
-
-\node[finalstate] (term) at (-6.5, -5.0) {};
-
-% Transitions
-\draw[trans] (init) -- node[above, font=\scriptsize] {Cluster Init} (idle);
-\draw[trans] (idle) -- node[above, font=\scriptsize] {Schedule Pod A} (tenantA);
-\draw[trans] (tenantA) -- node[right, font=\scriptsize] {Pod Termination / SIGKILL} (eval);
-
-\draw[trans] (eval) -- node[above, font=\scriptsize] {Dirty ($CPSI \ge 0.40$)} (tainted);
-\draw[trans] (eval) to[bend left=35] node[right, font=\scriptsize] {Clean ($CPSI < 0.40$)} (tenantB);
-
-\draw[trans] (tainted) -- node[right, font=\scriptsize] {Trigger Sanitization Job} (sanitize);
-\draw[trans] (sanitize) -- node[above, font=\scriptsize] {\texttt{cudaMemset} Complete} (verify);
-
-\draw[trans] (verify) -- node[above, font=\scriptsize] {Failed ($LR > 0.0$)} (denied);
-\draw[trans] (denied) -- node[left, font=\scriptsize] {Admin Alert} (term);
-
-\draw[trans] (verify) -- node[right, font=\scriptsize] {Verified ($LR = 0.000000$)} (tenantB);
-\draw[trans] (tenantB) to[bend left=45] node[left, font=\scriptsize] {Pod B Termination} (eval);
+\draw[trans] (init) -- (clean);
+\draw[trans] (clean) -- node[above] {alloc($t$)} (active);
+\draw[trans] (active) -- node[right, align=left] {free\\(caching allocator\\keeps contents)} (dirty);
+\draw[trans, green!40!black] (dirty) to[bend left=25] node[right, pos=0.45, align=left] {\textbf{scrub}\\(TenantIsolation)} (clean);
+\draw[trans] (dirty) -- node[below, align=center] {empty\_cache()} (released);
+\draw[leak] (dirty) -- node[right, align=left] {alloc($u$), $u \neq t$\\no isolation} (leaked);
+\draw[leak] (released) -- node[above, sloped, align=center] {re-alloc, same process} (leaked);
+\draw[trans] (released) -- node[left, align=right] {alloc in a\\new process} (otherproc);
 
 \end{tikzpicture}
 }
-\caption{System State Diagram: GPU Memory Lifecycle and Pod Sanitization States}
+\caption{State Diagram: Lifecycle of a GPU Memory Block Across Tenants, Frees, Scrubs and Process Boundaries}
 \label{fig:state_diagram}
 \par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
 \end{figure}
