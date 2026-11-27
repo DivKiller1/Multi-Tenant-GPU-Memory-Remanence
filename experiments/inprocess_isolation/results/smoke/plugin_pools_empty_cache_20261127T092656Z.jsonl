@@ -1,0 +1,3 @@
+{"trial": 0, "condition": "empty_cache", "isolation": true, "defense": "pools", "reserved_bytes": 1061158912, "secret_recovered_verbatim": false, "secret_groups_recovered": 0, "context": "", "decoded_chars": 8111, "tenant_b_logits_identical": true}
+{"trial": 1, "condition": "empty_cache", "isolation": true, "defense": "pools", "reserved_bytes": 1096810496, "secret_recovered_verbatim": false, "secret_groups_recovered": 0, "context": "", "decoded_chars": 3803, "tenant_b_logits_identical": true}
+{"trial": 2, "condition": "empty_cache", "isolation": true, "defense": "pools", "reserved_bytes": 1096810496, "secret_recovered_verbatim": false, "secret_groups_recovered": 0, "context": "", "decoded_chars": 3803, "tenant_b_logits_identical": true}
