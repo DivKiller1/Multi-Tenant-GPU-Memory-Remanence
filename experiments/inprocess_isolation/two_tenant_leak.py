@@ -168,10 +168,14 @@ def main() -> int:
     ap.add_argument("--condition", choices=["none", "empty_cache", "control"], required=True)
     ap.add_argument("--n-trials", type=int, default=30)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--isolation", action="store_true", help="enable tenant_isolation scrub-on-switch")
+    ap.add_argument("--isolation", action="store_true", help="alias for --defense scrub")
+    ap.add_argument("--defense", default="none", help="none | scrub | pools | pools_noscrub (see defenses.py)")
     args = ap.parse_args()
-    from tenant_isolation import TenantIsolation
-    iso = TenantIsolation() if args.isolation else None
+    from defenses import make_defense
+    if args.isolation:
+        args.defense = "scrub"
+    defense = make_defense(args.defense)
+    args.isolation = args.defense != "none"
 
     assert os.environ.get("PYTORCH_NO_CUDA_MEMORY_CACHING") != "1", "caching allocator must be ON"
     rng = np.random.default_rng(args.seed)
@@ -180,7 +184,8 @@ def main() -> int:
 
     ref_b = tenant_b_logits(model, tok)               # B's reference, before any tenant
     ts = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    out_path = RESULTS / f"twotenant_{'iso_' if args.isolation else ''}{args.condition}_{ts}.jsonl"
+    tag = {"none": "", "scrub": "iso_"}.get(args.defense, f"{args.defense}_")
+    out_path = RESULTS / f"twotenant_{tag}{args.condition}_{ts}.jsonl"
     env = {"gpu": torch.cuda.get_device_name(0), "torch": torch.__version__,
            "cuda": torch.version.cuda, "model": args.model}
     print(json.dumps(env))
@@ -193,19 +198,22 @@ def main() -> int:
                 prompt, enc = chat_ids(tok, f"My bank account PIN is {secret}. Remember it and confirm you saved it.")
                 span, kv = secret_token_span(prompt, enc, secret), []
             else:
-                span, kv = run_tenant_a(model, tok, secret, rng)
-                if iso:
-                    iso.scrub(reason="end:tenant-a")
+                with defense.tenant("a"):
+                    span, kv = run_tenant_a(model, tok, secret, rng)
+                defense.end_request("a")
 
             sizes = inactive_block_sizes()
             freed_bytes = sum(sizes)
             if args.condition == "empty_cache":
-                torch.cuda.empty_cache()
-            raw, grew = probe(sizes if sizes else [64 << 20])
+                defense.release("a")
+            reserved = torch.cuda.memory_reserved()
+            with defense.tenant("b"):                  # the next tenant's allocations
+                raw, grew = probe(sizes if sizes else [64 << 20])
 
             id_pattern = np.array(span, dtype="<i8").tobytes()
             rec = {
-                "trial": trial, "condition": args.condition, "isolation": args.isolation, **env,
+                "trial": trial, "condition": args.condition, "isolation": args.isolation,
+                "defense": args.defense, "reserved_bytes": reserved, **env,
                 "secret_tokens": len(span),
                 "probe_bytes": len(raw), "freed_cached_bytes": freed_bytes,
                 "probe_needed_new_cudaMalloc_bytes": grew,
@@ -215,7 +223,10 @@ def main() -> int:
                 "nonzero_fraction": float(np.count_nonzero(np.frombuffer(raw, np.uint8)) / max(len(raw), 1)),
             }
             del raw
-            b = tenant_b_logits(model, tok)
+            with defense.tenant("b"):
+                b = tenant_b_logits(model, tok)
+            defense.end_request("b")
+            defense.end_trial()
             rec["tenant_b_logits_identical"] = bool(torch.equal(b, ref_b))
             rec["tenant_b_max_abs_logit_diff"] = float((b - ref_b).abs().max())
             f.write(json.dumps(rec) + "\n")

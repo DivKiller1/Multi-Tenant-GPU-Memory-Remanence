@@ -52,10 +52,14 @@ def main() -> int:
     ap.add_argument("--condition", choices=["none", "empty_cache", "control"], required=True)
     ap.add_argument("--n-trials", type=int, default=30)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--isolation", action="store_true", help="enable tenant_isolation scrub-on-switch")
+    ap.add_argument("--isolation", action="store_true", help="alias for --defense scrub")
+    ap.add_argument("--defense", default="none", help="none | scrub | pools | pools_noscrub (see defenses.py)")
     args = ap.parse_args()
-    from tenant_isolation import TenantIsolation
-    iso = TenantIsolation() if args.isolation else None
+    from defenses import make_defense
+    if args.isolation:
+        args.defense = "scrub"
+    defense = make_defense(args.defense)
+    args.isolation = args.defense != "none"
 
     import numpy as np
     rng = np.random.default_rng(args.seed)
@@ -65,20 +69,25 @@ def main() -> int:
     ref_b = tenant_b_logits(model, tok)
 
     ts = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    out_path = RESULTS / f"plugin_{'iso_' if args.isolation else ''}{args.condition}_{ts}.jsonl"
+    tag = {"none": "", "scrub": "iso_"}.get(args.defense, f"{args.defense}_")
+    out_path = RESULTS / f"plugin_{tag}{args.condition}_{ts}.jsonl"
     example_shown = False
     with open(out_path, "w", encoding="utf-8") as f:
         for trial in range(args.n_trials):
             secret = new_secret()
             if args.condition != "control":
-                run_tenant_a(model, tok, secret, rng)
-                if iso:
-                    iso.scrub(reason="end:tenant-a")
+                with defense.tenant("a"):
+                    run_tenant_a(model, tok, secret, rng)
+                defense.end_request("a")
             if args.condition == "empty_cache":
-                torch.cuda.empty_cache()
+                defense.release("a")
+            reserved = torch.cuda.memory_reserved()
 
-            text = plugin_scratch_read(tok, vocab)      # inside "Tenant B's request"
-            b = tenant_b_logits(model, tok)
+            with defense.tenant("b"):                   # inside "Tenant B's request"
+                text = plugin_scratch_read(tok, vocab)
+                b = tenant_b_logits(model, tok)
+            defense.end_request("b")
+            defense.end_trial()
 
             hit = secret in text
             # partial: how many of the secret's 4 groups appear anywhere
@@ -87,7 +96,8 @@ def main() -> int:
             if hit:
                 i = text.index(secret)
                 ctx = text[max(0, i - 40): i + len(secret) + 20].replace("\n", " ")
-            rec = {"trial": trial, "condition": args.condition, "isolation": args.isolation, "secret_recovered_verbatim": hit,
+            rec = {"trial": trial, "condition": args.condition, "isolation": args.isolation,
+                   "defense": args.defense, "reserved_bytes": reserved, "secret_recovered_verbatim": hit,
                    "secret_groups_recovered": groups, "context": ctx,
                    "decoded_chars": len(text), "tenant_b_logits_identical": bool(torch.equal(b, ref_b))}
             f.write(json.dumps(rec) + "\n")
