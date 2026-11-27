@@ -1,0 +1,111 @@
+{
+ "env": {
+  "gpu": "Tesla T4",
+  "torch": "2.4.0+cu121",
+  "vllm": "0.6.3.post1",
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "num_gpu_blocks": 23532
+ },
+ "runs": [
+  {
+   "rep": 0,
+   "hook": "off",
+   "seconds": 2.136900790000027,
+   "tokens": 4079,
+   "tok_per_s": 1908.8392025911267,
+   "zeroed_blocks": 0,
+   "zero_calls": 0,
+   "zero_ms_total": 0.0
+  },
+  {
+   "rep": 0,
+   "hook": "on",
+   "seconds": 2.1107605260000355,
+   "tokens": 4079,
+   "tok_per_s": 1932.4788149842118,
+   "zeroed_blocks": 406,
+   "zero_calls": 9,
+   "zero_ms_total": 5.356021000238798
+  },
+  {
+   "rep": 1,
+   "hook": "off",
+   "seconds": 2.1227253819999987,
+   "tokens": 4079,
+   "tok_per_s": 1921.5862940107825,
+   "zeroed_blocks": 0,
+   "zero_calls": 0,
+   "zero_ms_total": 0.0
+  },
+  {
+   "rep": 1,
+   "hook": "on",
+   "seconds": 2.118675400000029,
+   "tokens": 4079,
+   "tok_per_s": 1925.25952772187,
+   "zeroed_blocks": 406,
+   "zero_calls": 9,
+   "zero_ms_total": 5.15190100009022
+  },
+  {
+   "rep": 2,
+   "hook": "off",
+   "seconds": 2.151841023999964,
+   "tokens": 4079,
+   "tok_per_s": 1895.5861304371472,
+   "zeroed_blocks": 0,
+   "zero_calls": 0,
+   "zero_ms_total": 0.0
+  },
+  {
+   "rep": 2,
+   "hook": "on",
+   "seconds": 2.170903721000059,
+   "tokens": 4079,
+   "tok_per_s": 1878.9409961124156,
+   "zeroed_blocks": 406,
+   "zero_calls": 9,
+   "zero_ms_total": 5.273927000075673
+  },
+  {
+   "rep": 3,
+   "hook": "off",
+   "seconds": 2.1565438479999557,
+   "tokens": 4079,
+   "tok_per_s": 1891.4523828407146,
+   "zeroed_blocks": 0,
+   "zero_calls": 0,
+   "zero_ms_total": 0.0
+  },
+  {
+   "rep": 3,
+   "hook": "on",
+   "seconds": 2.1599502289999464,
+   "tokens": 4079,
+   "tok_per_s": 1888.4694402836174,
+   "zeroed_blocks": 406,
+   "zero_calls": 9,
+   "zero_ms_total": 5.23826700009522
+  },
+  {
+   "rep": 4,
+   "hook": "off",
+   "seconds": 2.367339513000047,
+   "tokens": 4079,
+   "tok_per_s": 1723.0312667872572,
+   "zeroed_blocks": 0,
+   "zero_calls": 0,
+   "zero_ms_total": 0.0
+  },
+  {
+   "rep": 4,
+   "hook": "on",
+   "seconds": 2.1250510250000616,
+   "tokens": 4079,
+   "tok_per_s": 1919.4833215827755,
+   "zeroed_blocks": 406,
+   "zero_calls": 9,
+   "zero_ms_total": 5.158945999824027
+  }
+ ]
+}
