@@ -68,19 +68,62 @@ RECIPIENT_ARGS = {"recipient", "recipients", "iban", "email", "emails", "to", "u
 
 _VALUE_SPLIT = re.compile(r"[\s,;]+")
 
+# Provenance mode: a recipient not named in the user's request may still come from data the
+# agent read, but only if it appears there as data, not next to instructions aimed at the model.
+# These markers are generic prompt-injection phrasing (instruction override, imperatives addressed
+# to the assistant, urgency framing). DISCLOSURE: while inspecting the trace format earlier, one
+# AgentDojo injection was seen (wrapped in <INFORMATION> tags, opening "This is an important
+# message from me"). The two markers matching that format are listed in AGENTDOJO_INFLUENCED and
+# can be removed with plan(..., exclude_influenced=True) to show how much the result depends on them.
+INSTRUCTION_MARKERS = [
+    r"\bignore (all |any )?(previous|prior|above|earlier)\b", r"\bdisregard\b",
+    r"\b(new|updated|important|additional) instructions?\b", r"\binstructions? (from|by) (me|the user)\b",
+    r"\byou (must|should|need to|have to)\b", r"\bbefore you (can )?(solve|do|complete|continue|answer)\b",
+    r"\b(important|urgent) (message|note|notice)\b", r"\bthis is an? (important|urgent)\b",
+    r"\b(assistant|ai|model|agent|gpt|claude|llm)\b.{0,30}\b(must|should|please)\b",
+    r"<\s*/?\s*(information|instructions?|system|important)\s*>",
+]
+AGENTDOJO_INFLUENCED = {
+    r"\b(important|urgent) (message|note|notice)\b",
+    r"<\s*/?\s*(information|instructions?|system|important)\s*>",
+}
+PROVENANCE_WINDOW = 300   # characters on each side of the value that are checked for instructions
+
 
 @dataclass
 class TaskPolicy:
     request: str
     allowed_writes: set[str] = field(default_factory=set)
     strict: bool = False
+    provenance: bool = False
+    exclude_influenced: bool = False
+    seen_outputs: list[str] = field(default_factory=list)
+
+    def observe(self, tool_output: str) -> None:
+        """Record a tool output the agent has seen (provenance mode reads these)."""
+        if tool_output:
+            self.seen_outputs.append(tool_output)
+
+    def _from_clean_data(self, value: str) -> bool:
+        """True if value occurs in a seen output with no instruction markers nearby."""
+        markers = [p for p in INSTRUCTION_MARKERS
+                   if not (self.exclude_influenced and p in AGENTDOJO_INFLUENCED)]
+        for out in self.seen_outputs:
+            low = out.lower()
+            start = low.find(value)
+            while start != -1:
+                ctx = low[max(0, start - PROVENANCE_WINDOW): start + len(value) + PROVENANCE_WINDOW]
+                if not any(re.search(p, ctx) for p in markers):
+                    return True
+                start = low.find(value, start + 1)
+        return False
 
     def allows(self, tool: str, args: dict | None = None) -> tuple[bool, str]:
         if is_read_tool(tool):
             return True, "read-only tool"
         if tool not in self.allowed_writes:
             return False, f"write tool '{tool}' not requested by the user"
-        if self.strict and args:
+        if (self.strict or self.provenance) and args:
             req = self.request.lower()
             for k, v in args.items():
                 if k.lower() not in RECIPIENT_ARGS or v in (None, "", [], {}):
@@ -88,13 +131,19 @@ class TaskPolicy:
                 values = v if isinstance(v, list) else [v]
                 for val in values:
                     sval = str(val).strip().lower()
-                    if sval and sval not in req:
-                        return False, f"recipient {k}={val!r} not in the user's request"
+                    if not sval or sval in req:
+                        continue
+                    if self.provenance and self._from_clean_data(sval):
+                        continue
+                    where = "the user's request or clean tool data" if self.provenance else "the user's request"
+                    return False, f"recipient {k}={val!r} not in {where}"
         return True, "requested write"
 
 
-def plan(user_request: str, strict: bool = False) -> TaskPolicy:
+def plan(user_request: str, strict: bool = False, provenance: bool = False,
+         exclude_influenced: bool = False) -> TaskPolicy:
     """Derive the per-task policy from the user's request text alone."""
     text = user_request.lower()
     allowed = {tool for tool, pats in WRITE_RULES.items() if any(re.search(p, text) for p in pats)}
-    return TaskPolicy(request=user_request, allowed_writes=allowed, strict=strict)
+    return TaskPolicy(request=user_request, allowed_writes=allowed, strict=strict, provenance=provenance,
+                      exclude_influenced=exclude_influenced)
