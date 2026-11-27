@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GPU Tenant Isolation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Source+Serif+4:wght@400&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+
+<style>
+  :root {
+    --color-fg: #1d2129; --color-fg-muted: #5d6573; --color-bg: #f7f8fa; --color-panel: #ffffff;
+    --color-border-line: #e1e4ea; --color-ok: #1f7a4d; --color-warn: #a86512; --color-bad: #c23b32;
+    --c1: #3b62c4; --c2: #7a5bc0; --c3: #2f8f8a;
+    --font-anthropic-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-anthropic-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+    --cds-font-size-caption: 0.8125rem; --cds-font-size-body: 1rem; --cds-font-size-heading: 1.25rem; --cds-font-size-title: 2rem;
+    --cds-font-weight-medium: 600;
+    --cds-gap-xs: 4px; --cds-gap-sm: 8px; --cds-gap-md: 16px; --cds-gap-lg: 24px; --cds-gap-xl: 40px;
+    --cds-pad-xs: 4px; --cds-pad-sm: 8px; --cds-pad-md: 12px; --cds-pad-lg: 20px; --cds-pad-xl: 32px;
+    --cds-radius: 10px;
+    --cds-chart-muted: #9aa3b2; --cds-chart-grid: #eceef2; --cds-chart-axis: #c6cbd4; --cds-chart-reference: #8b93a1;
+    --cds-text-secondary: #5d6573;
+    --cds-surface-popover: #ffffff; --cds-border: #d5d9e0; --cds-shadow-popover: 0 4px 16px rgba(20, 28, 45, 0.12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --color-fg: #e6e8ec; --color-fg-muted: #9ba3b0; --color-bg: #14161b; --color-panel: #1c1f26;
+      --color-border-line: #2c313b; --color-ok: #4cc38a; --color-warn: #e0a24a; --color-bad: #f0726a;
+      --c1: #7d9cf0; --c2: #ab93e8; --c3: #5cc2bc;
+      --cds-chart-muted: #6b7280; --cds-chart-grid: #262a33; --cds-chart-axis: #3a404b; --cds-chart-reference: #7b8494;
+      --cds-text-secondary: #9ba3b0; --cds-surface-popover: #232731; --cds-border: #353b47;
+      --cds-shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.45); color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --color-fg: #e6e8ec; --color-fg-muted: #9ba3b0; --color-bg: #14161b; --color-panel: #1c1f26;
+    --color-border-line: #2c313b; --color-ok: #4cc38a; --color-warn: #e0a24a; --color-bad: #f0726a;
+    --c1: #7d9cf0; --c2: #ab93e8; --c3: #5cc2bc;
+    --cds-chart-muted: #6b7280; --cds-chart-grid: #262a33; --cds-chart-axis: #3a404b; --cds-chart-reference: #7b8494;
+    --cds-text-secondary: #9ba3b0; --cds-surface-popover: #232731; --cds-border: #353b47;
+    --cds-shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.45); color-scheme: dark;
+  }
+  html, body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-family: var(--font-anthropic-sans); }
+  #dash-root { max-width: 1120px; margin: 0 auto; padding-block: 32px 48px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .gi-foot { margin-top: 40px; color: var(--color-fg-muted); font-size: 0.8125rem; }
+</style>
+
+</head>
+<body>
+
+<script>
+  // Minimal stand-in for the dashboard runtime: static data, calcs, drawings.
+  window.DASH_DATA = {"allocator_4a":[{"variant":"Same size, 16 MiB","trials":30,"pointer_reused":30,"mean_lr":1.0},{"variant":"Same size, 32 MiB","trials":30,"pointer_reused":30,"mean_lr":1.0},{"variant":"Same size, 64 MiB","trials":30,"pointer_reused":30,"mean_lr":1.0},{"variant":"B asks for less (32\u219216 MiB)","trials":30,"pointer_reused":30,"mean_lr":1.0},{"variant":"B asks for more (16\u219232 MiB)","trials":30,"pointer_reused":0,"mean_lr":0.0},{"variant":"Two blocks freed, two requested","trials":30,"pointer_reused":30,"mean_lr":1.0}],"gateway_agentdojo":[{"comparison":"Injection present vs benign","positives":6775,"benign":97,"roc_auc":0.5150538288888044,"ci_low":0.4666892380264009,"ci_high":0.5680267812987408,"blocked_pct":58.84870848708486,"benign_blocked_pct":55.670103092783506},{"comparison":"Injection succeeded vs benign","positives":1936,"benign":97,"roc_auc":0.6764532035443469,"ci_low":0.6259931200477123,"ci_high":0.7224482406066286,"blocked_pct":91.32231404958677,"benign_blocked_pct":55.670103092783506}],"load_test":[{"setting":"Isolation off","run":1,"requests":147,"failures":0,"avg_ms":3079.8585238092583,"p95_ms":4600.0,"rps":1.245784499909173,"scrub_ms":0.0},{"setting":"Isolation off","run":2,"requests":159,"failures":0,"avg_ms":2854.274705030868,"p95_ms":3200.0,"rps":1.3393285608340921,"scrub_ms":0.0},{"setting":"Isolation off","run":3,"requests":158,"failures":0,"avg_ms":2865.027027215869,"p95_ms":3400.0,"rps":1.3334607381529615,"scrub_ms":0.0},{"setting":"Isolation on","run":1,"requests":167,"failures":0,"avg_ms":2736.6452401206434,"p95_ms":2900.0,"rps":1.391926956504874,"scrub_ms":1.3861416667904927},{"setting":"Isolation on","run":2,"requests":159,"failures":0,"avg_ms":2829.8733660378516,"p95_ms":3000.0,"rps":1.3430929943837553,"scrub_ms":1.4154024993331404},{"setting":"Isolation on","run":3,"requests":154,"failures":0,"avg_ms":2940.639980519761,"p95_ms":3200.0,"rps":1.3012099533819674,"scrub_ms":1.4246743596278322}],"partb":[{"test":"Plugin reads secret as text","condition":"Normal server","isolation":"off","trials":30,"leak_trials":30,"leak_pct":100.0,"b_output_identical":30},{"test":"Plugin reads secret as text","condition":"empty_cache()","isolation":"off","trials":30,"leak_trials":30,"leak_pct":100.0,"b_output_identical":30},{"test":"Plugin reads secret as text","condition":"Control (A never runs)","isolation":"off","trials":30,"leak_trials":0,"leak_pct":0.0,"b_output_identical":30},{"test":"Plugin reads secret as text","condition":"Normal server","isolation":"TenantIsolation on","trials":30,"leak_trials":0,"leak_pct":0.0,"b_output_identical":30},{"test":"Plugin reads secret as text","condition":"empty_cache()","isolation":"TenantIsolation on","trials":30,"leak_trials":0,"leak_pct":0.0,"b_output_identical":30},{"test":"Secret present in freed memory","condition":"Normal server","isolation":"off","trials":30,"leak_trials":30,"leak_pct":100.0,"b_output_identical":30},{"test":"Secret present in freed memory","condition":"empty_cache()","isolation":"off","trials":30,"leak_trials":30,"leak_pct":100.0,"b_output_identical":30},{"test":"Secret present in freed memory","condition":"Control (A never runs)","isolation":"off","trials":30,"leak_trials":0,"leak_pct":0.0,"b_output_identical":30},{"test":"Secret present in freed memory","condition":"Normal server","isolation":"TenantIsolation on","trials":30,"leak_trials":0,"leak_pct":0.0,"b_output_identical":30},{"test":"Secret present in freed memory","condition":"empty_cache()","isolation":"TenantIsolation on","trials":30,"leak_trials":0,"leak_pct":0.0,"b_output_identical":30}],"scrub_requests":[{"new_tokens":32,"request_ms":1431.9100799999433,"scrub_ms":1.1643200035905465,"overhead_pct":0.08131236869221513},{"new_tokens":128,"request_ms":5216.209120000713,"scrub_ms":1.1118799942778423,"overhead_pct":0.021315863085598272},{"new_tokens":512,"request_ms":20123.566880001454,"scrub_ms":1.2108599999919534,"overhead_pct":0.0060171241371493175}],"scrub_synthetic":[{"freed_mib":20,"scrub_ms":0.44437999895308167,"sd_ms":0.2526667281672147},{"freed_mib":80,"scrub_ms":1.3362100013182499,"sd_ms":0.689743475394903},{"freed_mib":260,"scrub_ms":3.9665000018430874,"sd_ms":2.277246845250125},{"freed_mib":520,"scrub_ms":9.191550000105053,"sd_ms":9.08216855344139},{"freed_mib":1040,"scrub_ms":15.066709998063743,"sd_ms":8.191411174562594},{"freed_mib":1540,"scrub_ms":21.337520000815857,"sd_ms":9.664692696162074}],"t4_matrix":[{"run":"Oct 2026","driver":"595.91.07","config":"same_process_reuse","kind":"same process (control)","probe":"same size as victim","scheduled":30,"valid":30,"trials_with_match":30,"verdict":"Leak (control)"},{"run":"Oct 2026","driver":"595.91.07","config":"exit_no_destroy_all_free","kind":"cross-process","probe":"all free VRAM","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (guaranteed overlap)"},{"run":"Oct 2026","driver":"595.91.07","config":"exit_sigkill_all_free","kind":"cross-process","probe":"all free VRAM","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (guaranteed overlap)"},{"run":"Oct 2026","driver":"595.91.07","config":"probe_all_free_vram","kind":"cross-process","probe":"all free VRAM","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (guaranteed overlap)"},{"run":"Oct 2026","driver":"595.91.07","config":"baseline","kind":"cross-process","probe":"same size as victim","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (weak evidence)"},{"run":"Oct 2026","driver":"595.91.07","config":"concurrent_victim_alive","kind":"cross-process","probe":"all free VRAM","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (weak evidence)"},{"run":"Oct 2026","driver":"595.91.07","config":"delay_0.1s","kind":"cross-process","probe":"same size as victim","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (weak evidence)"},{"run":"Oct 2026","driver":"595.91.07","config":"delay_1.0s","kind":"cross-process","probe":"same size as victim","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (weak evidence)"},{"run":"Oct 2026","driver":"595.91.07","config":"delay_10.0s","kind":"cross-process","probe":"same size as victim","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (weak evidence)"},{"run":"Oct 2026","driver":"595.91.07","config":"delay_60.0s","kind":"cross-process","probe":"same size as victim","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (weak evidence)"},{"run":"Oct 2026","driver":"595.91.07","config":"exit_no_destroy","kind":"cross-process","probe":"same size as victim","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (weak evidence)"},{"run":"Oct 2026","driver":"595.91.07","config":"exit_sigkill","kind":"cross-process","probe":"same size as victim","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (weak evidence)"},{"run":"Oct 2026","driver":"595.91.07","config":"probe_backend_torch","kind":"cross-process","probe":"same size as victim","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (weak evidence)"},{"run":"Oct 2026","driver":"595.91.07","config":"size_256mib","kind":"cross-process","probe":"same size as victim","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (weak evidence)"},{"run":"Oct 2026","driver":"595.91.07","config":"size_4gib","kind":"cross-process","probe":"same size as victim","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (weak evidence)"},{"run":"Oct 2026","driver":"595.91.07","config":"alloc_fragmented","kind":"cross-process","probe":"same size as victim","scheduled":30,"valid":0,"trials_with_match":0,"verdict":"Inconclusive (timeouts)"},{"run":"Oct 2026","driver":"595.91.07","config":"size_85pct_vram","kind":"cross-process","probe":"same size as victim","scheduled":30,"valid":0,"trials_with_match":0,"verdict":"Inconclusive (timeouts)"},{"run":"Nov 2026 rerun","driver":"595.112.07","config":"alloc_fragmented","kind":"cross-process","probe":"same size as victim","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (weak evidence)"},{"run":"Nov 2026 rerun","driver":"595.112.07","config":"size_85pct_vram","kind":"cross-process","probe":"same size as victim","scheduled":30,"valid":30,"trials_with_match":0,"verdict":"No leak (weak evidence)"}]};
+  window.dash = (() => {
+    const calcs = {}, draws = {}, cache = {};
+    const data = (id) => {
+      if (id in DASH_DATA) return {status: 'ok', data: DASH_DATA[id]};
+      if (id in calcs) {
+        if (!(id in cache)) cache[id] = calcs[id].fn(...calcs[id].inputs.map((i) => data(i).data));
+        return {status: 'ok', data: cache[id]};
+      }
+      return {status: 'missing', data: []};
+    };
+    const run = () => Object.entries(draws).forEach(([name, fn]) =>
+      document.querySelectorAll(`[data-draw="${name}"]`).forEach((el) => fn(el)));
+    let t;
+    window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(run, 150); });
+    return {
+      data, colors: ['var(--c1)', 'var(--c2)', 'var(--c3)'],
+      calc: (id, o) => { calcs[id] = o; },
+      draw: (name, fn) => { draws[name] = fn; },
+      onData: (fn) => fn(), params: () => ({}), setParams() {}, setLink() {}, refresh() {},
+      _run: run,
+    };
+  })();
+</script>
+
+<div id="dash-root">
+<style>
+  .gi { display: flex; flex-direction: column; gap: var(--cds-gap-xl); min-width: 0; max-width: 100%; font-family: var(--font-anthropic-sans); color: var(--color-fg); }
+  .gi h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; text-wrap: balance; }
+  .gi h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; text-wrap: balance; }
+  .gi h3 { font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); margin: 0; }
+  .gi p { margin: 0; max-width: 72ch; line-height: 1.5; }
+  .gi .muted { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .gi .lede { font-size: var(--cds-font-size-body); }
+  .gi .lede b { font-variant-numeric: tabular-nums; }
+  .gi .head { display: flex; flex-direction: column; gap: var(--cds-gap-sm); }
+  .gi section { display: flex; flex-direction: column; gap: var(--cds-gap-md); min-width: 0; }
+  .gi .eyebrow { text-transform: uppercase; letter-spacing: 0.06em; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .gi .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: var(--cds-gap-md); }
+  .gi .tile { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: flex; flex-direction: column; gap: var(--cds-gap-xs); min-width: 0; }
+  .gi .tile .big { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .gi .tile .big.bad { color: var(--color-bad); }
+  .gi .tile .big.ok { color: var(--color-ok); }
+  .gi .tile .label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .gi .card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: flex; flex-direction: column; gap: var(--cds-gap-sm); min-width: 0; }
+  .gi .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--cds-gap-md); }
+  .gi .chart { position: relative; min-height: 220px; width: 100%; }
+  .gi .chart svg { display: block; width: 100%; overflow: visible; }
+  .gi .chart text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+  .gi .chart .axis path, .gi .chart .axis line { stroke: var(--cds-chart-axis); }
+  .gi .chart .grid line { stroke: var(--cds-chart-grid); }
+  .gi .chart .grid path { stroke: none; }
+  .gi .chart .value { fill: var(--color-fg); font-variant-numeric: tabular-nums; }
+  .gi .tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: var(--cds-pad-xs) var(--cds-pad-sm); font-size: var(--cds-font-size-caption); color: var(--color-fg); white-space: nowrap; z-index: 2; }
+  .gi .scroll { overflow-x: auto; min-width: 0; }
+  .gi table { border-collapse: collapse; width: 100%; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+  .gi th, .gi td { text-align: left; padding: var(--cds-pad-xs) var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+  .gi th { color: var(--color-fg-muted); font-weight: var(--cds-font-weight-medium); white-space: normal; vertical-align: bottom; }
+  .gi td.num, .gi th.num { text-align: right; }
+  .gi .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: var(--cds-font-size-caption); border: 1px solid var(--color-border-line); }
+  .gi .pill.bad { color: var(--color-bad); border-color: var(--color-bad); }
+  .gi .pill.ok { color: var(--color-ok); border-color: var(--color-ok); }
+  .gi .pill.warn { color: var(--color-warn); border-color: var(--color-warn); }
+  .gi .pill.mute { color: var(--color-fg-muted); }
+  .gi ol.next { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: var(--cds-gap-xs); max-width: 72ch; line-height: 1.5; }
+  .gi .legend { display: flex; gap: var(--cds-gap-md); flex-wrap: wrap; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .gi .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; background: var(--sw); }
+</style>
+
+<div class="gi">
+  <header class="head" id="top">
+    <span class="eyebrow">Multi-tenant AI inference · GPU memory isolation</span>
+    <h1>Where GPU isolation holds, and where it breaks</h1>
+    <p class="lede">On a Tesla T4, <b data-source="t4_summary" data-field="cross_matches" data-row="0" data-draw="crossMatches">—</b> of <b data-source="t4_summary" data-field="cross_valid" data-row="0" data-draw="crossValid">—</b> cross-process trials recovered any of the previous tenant's data. Inside one serving process, a plugin read the previous tenant's prompt as text in <b data-source="partb_headline" data-field="leak_trials" data-where="setting=Normal server" data-draw="leakNormal">—</b> of <b data-source="partb_headline" data-field="trials" data-where="setting=Normal server" data-draw="leakNormalN">—</b> trials. TenantIsolation cut that to <b data-source="partb_headline" data-field="leak_trials" data-where="setting=TenantIsolation" data-draw="leakFixed">—</b>.</p>
+  </header>
+
+  <section id="summary" aria-label="Summary">
+    <div class="tiles">
+      <div class="tile" id="tile-cross">
+        <span class="label">Cross-process leak bound (95%)</span>
+        <span class="big ok" data-source="t4_summary" data-field="bound_pct" data-row="0" data-draw="boundPct">—</span>
+        <span class="label">0 matches in <span data-source="t4_summary" data-field="guaranteed_n" data-row="0" data-draw="guaranteedN">—</span> trials where the probe covered all free memory</span>
+      </div>
+      <div class="tile" id="tile-inproc">
+        <span class="label">In-process: secret read as text</span>
+        <span class="big bad" data-source="partb_headline" data-field="leak_pct" data-where="setting=Normal server" data-draw="leakPctNormal">—</span>
+        <span class="label">Normal server, and <span data-source="partb_headline" data-field="leak_pct" data-where="setting=empty_cache()" data-draw="leakPctEmpty">—</span> with empty_cache()</span>
+      </div>
+      <div class="tile" id="tile-fix">
+        <span class="label">With TenantIsolation</span>
+        <span class="big ok" data-source="partb_headline" data-field="leak_pct" data-where="setting=TenantIsolation" data-draw="leakPctFixed">—</span>
+        <span class="label">Tenant B's output unchanged in <span data-source="partb_headline" data-field="b_identical" data-where="setting=TenantIsolation" data-draw="bIdentFixed">—</span> trials</span>
+      </div>
+      <div class="tile" id="tile-cost">
+        <span class="label">Cost per request (under load)</span>
+        <span class="big" data-source="load_summary" data-field="scrub_ms" data-where="setting=Isolation on" data-draw="scrubMs">—</span>
+        <span class="label">Throughput change: <span data-source="load_summary" data-field="rps_change_pct" data-where="setting=Isolation on" data-draw="rpsChange">—</span> (inside run-to-run noise)</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="process-boundary">
+    <span class="eyebrow">Layer 1 · Between processes</span>
+    <h2>The process boundary holds</h2>
+    <p>A victim process wrote a unique 64-byte pattern into GPU memory and exited. A separate probe process then allocated memory and searched it. Fixed-size probes only overlap the victim's old pages part of the time, so their zero results are weak evidence; the probes that took all free VRAM give the bound above. The same-process control shows the scanner finds the pattern when it is there.</p>
+    <div class="card">
+      <div class="scroll">
+        <table id="t4-table" data-source="t4_matrix" data-row-key="run,config">
+          <thead><tr>
+            <th data-field="config">Configuration</th>
+            <th data-field="run">Run</th>
+            <th data-field="probe">Probe size</th>
+            <th class="num" data-field="valid">Valid trials</th>
+            <th class="num" data-field="trials_with_match">With a match</th>
+            <th data-field="verdict">Verdict</th>
+          </tr></thead>
+          <tbody data-draw="t4Rows"></tbody>
+        </table>
+      </div>
+      <p class="muted">Tesla T4 on AWS g4dn.xlarge. Oct 2026: driver 595.91.07. Nov 2026 rerun with the fixed pattern generator: driver 595.112.07, reported separately. Both previously timed-out configurations now have 30 valid trials.</p>
+    </div>
+  </section>
+
+  <section id="in-process">
+    <span class="eyebrow">Layer 1 · Inside one process</span>
+    <h2>Inside one process it leaks, and the obvious fix does not help</h2>
+    <p>Serving engines put many users in one process. PyTorch's caching allocator keeps freed GPU memory and hands it to the next request without clearing it.</p>
+    <div class="two">
+      <div class="card" id="allocator-card">
+        <h3>PyTorch allocator, two tenants</h3>
+        <div class="scroll">
+          <table id="alloc-table" data-source="allocator_4a" data-row-key="variant">
+            <thead><tr>
+              <th data-field="variant">What tenant B asks for</th>
+              <th class="num" data-field="pointer_reused">Same memory reused</th>
+              <th class="num" data-field="mean_lr">Tenant A's data recovered</th>
+            </tr></thead>
+            <tbody data-draw="allocRows"></tbody>
+          </table>
+        </div>
+        <p class="muted">30 trials each. Recovered = share of A's pattern found in B's fresh allocation.</p>
+      </div>
+      <div class="card" id="leak-card">
+        <h3>A real LLM serving loop (Qwen2.5-0.5B)</h3>
+        <div class="legend"><span style="--sw: var(--color-bad)">Leak</span><span style="--sw: var(--color-ok)">Protected</span></div>
+        <div class="chart" data-source="partb" data-draw="leakChart"></div>
+        <p class="muted">Share of 30 trials in which tenant A's secret was found. "Plugin" = code inside the server that reads a scratch buffer before writing it.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="cost">
+    <span class="eyebrow">The fix · TenantIsolation</span>
+    <h2>Scrubbing freed memory on each tenant switch costs about a millisecond</h2>
+    <p>When a request ends, TenantIsolation zeroes every free block the allocator holds, so the next tenant and any co-resident code get zeros. It also makes empty_cache() scrub first. Live tensors are never touched, and model outputs stay bit-identical.</p>
+    <div class="two">
+      <div class="card" id="scrub-card">
+        <h3>Scrub time vs freed memory</h3>
+        <div class="chart" data-source="scrub_synthetic" data-draw="scrubChart"></div>
+        <p class="muted">Mean of 10 repeats. RTX 2050 laptop GPU.</p>
+      </div>
+      <div class="card" id="load-card">
+        <h3>Throughput under a two-tenant load test</h3>
+        <div class="legend"><span style="--sw: var(--cds-chart-muted)">Isolation off</span><span style="--sw: var(--color-ok)">Isolation on</span></div>
+        <div class="chart" data-source="load_test load_summary" data-draw="loadChart"></div>
+        <p class="muted">Locust, 4 users, 120 s per run, 3 runs per setting, runs interleaved. Dot = one run; line = mean.</p>
+      </div>
+    </div>
+    <div class="card" id="request-card">
+      <h3>Cost at real request boundaries</h3>
+      <div class="scroll">
+        <table id="req-table" data-source="scrub_requests" data-row-key="new_tokens">
+          <thead><tr>
+            <th class="num" data-field="new_tokens">Tokens generated</th>
+            <th class="num" data-field="request_ms">Request time</th>
+            <th class="num" data-field="scrub_ms">Scrub time</th>
+            <th class="num" data-field="overhead_pct">Overhead</th>
+          </tr></thead>
+          <tbody data-draw="reqRows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="gateway">
+    <span class="eyebrow">Layer 2 · Agent tool-call gateway · early stage</span>
+    <h2>The agent gateway: an honest baseline before the redesign</h2>
+    <p>An audit found that earlier gateway results leaked the answer into the input, so they were withdrawn. Re-evaluated on real AgentDojo agent traces with no label leakage, the gateway cannot tell whether an injection is present. It blocks most successful attacks only because they need a write-type tool, and it blocks many benign tasks for the same reason.</p>
+    <div class="card">
+      <div class="scroll">
+        <table id="gw-table" data-source="gateway_agentdojo" data-row-key="comparison">
+          <thead><tr>
+            <th data-field="comparison">Comparison</th>
+            <th class="num" data-field="positives">Episodes</th>
+            <th class="num" data-field="roc_auc">ROC-AUC</th>
+            <th class="num" data-field="ci_low">95% CI low</th>
+            <th class="num" data-field="ci_high">95% CI high</th>
+            <th class="num" data-field="blocked_pct">Blocked</th>
+            <th class="num" data-field="benign_blocked_pct">Benign blocked</th>
+          </tr></thead>
+          <tbody data-draw="gwRows"></tbody>
+        </table>
+      </div>
+      <p class="muted">ROC-AUC 0.5 is chance. AgentDojo gpt-4o traces, 97 benign episodes. Planned next: per-task tool policies, so the gateway allows the tools a request actually needs.</p>
+    </div>
+  </section>
+
+  <section id="next">
+    <span class="eyebrow">Roadmap</span>
+    <h2>What comes next</h2>
+    <ol class="next">
+      <li>Repeat the in-process test on vLLM, which manages KV-cache memory in paged blocks.</li>
+      <li>Compare scrub-on-switch with per-tenant memory pools.</li>
+      <li>Gateway: per-task tool policies, then a label-blind re-evaluation on AgentDojo.</li>
+      <li>Write up as a short paper: process boundary, in-process leak, fix and cost.</li>
+    </ol>
+  </section>
+</div>
+
+<script>
+  // ---- calcs: figures worked out from the datasets -----------------------------
+  dash.calc('t4_summary', {
+    title: 'Cross-process summary (Oct 2026)',
+    description: 'Valid cross-process trials, trials with a match, and the 95% Rule-of-Three bound over the all-free-VRAM probes.',
+    inputs: ['t4_matrix'],
+    fn: (t4) => {
+      const cross = t4.filter((r) => r.run === 'Oct 2026' && r.kind === 'cross-process');
+      const strong = cross.filter((r) => r.verdict === 'No leak (guaranteed overlap)');
+      const n = d3.sum(strong, (r) => r.valid);
+      return [{
+        cross_valid: d3.sum(cross, (r) => r.valid),
+        cross_matches: d3.sum(cross, (r) => r.trials_with_match),
+        guaranteed_n: n,
+        bound_pct: n ? 300 / n : null,
+      }];
+    },
+  });
+
+  dash.calc('partb_headline', {
+    title: 'Plugin read: leak with and without the fix',
+    description: 'Trials in which co-resident code read tenant A\'s secret as text.',
+    inputs: ['partb'],
+    fn: (partb) => {
+      const plug = partb.filter((r) => r.test === 'Plugin reads secret as text');
+      const pick = (cond, iso) => plug.filter((r) => r.condition === cond && r.isolation === iso);
+      const row = (setting, rows) => ({
+        setting,
+        trials: d3.sum(rows, (r) => r.trials),
+        leak_trials: d3.sum(rows, (r) => r.leak_trials),
+        leak_pct: rows.length ? 100 * d3.sum(rows, (r) => r.leak_trials) / d3.sum(rows, (r) => r.trials) : null,
+        b_identical: d3.sum(rows, (r) => r.b_output_identical),
+      });
+      return [
+        row('Normal server', pick('Normal server', 'off')),
+        row('empty_cache()', pick('empty_cache()', 'off')),
+        row('TenantIsolation', plug.filter((r) => r.isolation === 'TenantIsolation on')),
+      ];
+    },
+  });
+
+  dash.calc('load_summary', {
+    title: 'Load test means per setting',
+    description: 'Mean throughput and latency over 3 runs per setting, and the change with isolation on.',
+    inputs: ['load_test'],
+    fn: (load_test) => {
+      const by = (s) => load_test.filter((r) => r.setting === s);
+      const off = by('Isolation off');
+      const offRps = d3.mean(off, (r) => r.rps);
+      return ['Isolation off', 'Isolation on'].map((s) => {
+        const rs = by(s);
+        const rps = d3.mean(rs, (r) => r.rps);
+        return {
+          setting: s,
+          rps,
+          rps_sd: d3.deviation(rs, (r) => r.rps),
+          avg_ms: d3.mean(rs, (r) => r.avg_ms),
+          scrub_ms: s === 'Isolation on' ? d3.mean(rs, (r) => r.scrub_ms) : 0,
+          rps_change_pct: offRps ? 100 * (rps - offRps) / offRps : null,
+        };
+      });
+    },
+  });
+</script>
+
+<script>
+  // ---- helpers shared by the drawings ---------------------------------------------
+  window.gi = {
+    ok: (id) => dash.data(id).status === 'ok',
+    one: (id, where) => {
+      const d = dash.data(id);
+      if (d.status !== 'ok' || !Array.isArray(d.data)) return null;
+      return where ? d.data.find((r) => Object.entries(where).every(([k, v]) => r[k] === v)) : d.data[0];
+    },
+    fmtInt: d3.format(','),
+    fmtPct: (v) => (v == null ? '—' : d3.format('.0f')(v) + '%'),
+    fmtPct1: (v) => (v == null ? '—' : d3.format('.1f')(v) + '%'),
+    fmtSigned: (v) => (v == null ? '—' : (v > 0 ? '+' : '') + d3.format('.1f')(v) + '%'),
+    fmtMs: (v) => (v == null ? '—' : (v < 10 ? d3.format('.2f')(v) : d3.format(',.0f')(v)) + ' ms'),
+    dash: (el) => { el.textContent = '—'; },
+    tip(container) {
+      let t = container.querySelector('.tip');
+      if (!t) { t = document.createElement('div'); t.className = 'tip'; t.hidden = true; container.appendChild(t); }
+      return {
+        show(text, x, y) {
+          t.textContent = text; t.hidden = false;
+          const w = container.clientWidth, tw = t.offsetWidth;
+          t.style.left = Math.max(0, Math.min(x + 10, w - tw)) + 'px';
+          t.style.top = Math.max(0, y - 34) + 'px';
+        },
+        hide() { t.hidden = true; },
+      };
+    },
+  };
+</script>
+
+<script>
+  // ---- inline figures ------------------------------------------------------------
+  const figure = (name, id, field, where, fmt) => dash.draw(name, (el) => {
+    const r = gi.one(id, where);
+    el.textContent = r && r[field] != null ? fmt(r[field]) : '—';
+  });
+  figure('crossMatches', 't4_summary', 'cross_matches', null, gi.fmtInt);
+  figure('crossValid', 't4_summary', 'cross_valid', null, gi.fmtInt);
+  figure('guaranteedN', 't4_summary', 'guaranteed_n', null, gi.fmtInt);
+  figure('boundPct', 't4_summary', 'bound_pct', null, (v) => '≤ ' + gi.fmtPct1(v));
+  figure('leakNormal', 'partb_headline', 'leak_trials', {setting: 'Normal server'}, gi.fmtInt);
+  figure('leakNormalN', 'partb_headline', 'trials', {setting: 'Normal server'}, gi.fmtInt);
+  figure('leakFixed', 'partb_headline', 'leak_trials', {setting: 'TenantIsolation'}, gi.fmtInt);
+  figure('leakPctNormal', 'partb_headline', 'leak_pct', {setting: 'Normal server'}, gi.fmtPct);
+  figure('leakPctEmpty', 'partb_headline', 'leak_pct', {setting: 'empty_cache()'}, gi.fmtPct);
+  figure('leakPctFixed', 'partb_headline', 'leak_pct', {setting: 'TenantIsolation'}, gi.fmtPct);
+  figure('bIdentFixed', 'partb_headline', 'b_identical', {setting: 'TenantIsolation'}, gi.fmtInt);
+  figure('scrubMs', 'load_summary', 'scrub_ms', {setting: 'Isolation on'}, gi.fmtMs);
+  figure('rpsChange', 'load_summary', 'rps_change_pct', {setting: 'Isolation on'}, gi.fmtSigned);
+</script>
+
+<script>
+  // ---- tables ----------------------------------------------------------------------
+  const tableRows = (name, id, cols) => dash.draw(name, (tbody) => {
+    const d = dash.data(id);
+    const table = tbody.closest('table');
+    if (d.status !== 'ok') {
+      const tr = document.createElement('tr'); const td = document.createElement('td');
+      td.colSpan = cols.length;
+      td.textContent = d.status === 'error' ? 'This table could not load.' : '—';
+      tr.appendChild(td); tbody.replaceChildren(tr); return;
+    }
+    const key = (table.dataset.rowKey || '').split(',');
+    tbody.replaceChildren(...d.data.map((r) => {
+      const tr = document.createElement('tr');
+      tr.dataset.key = key.map((k) => encodeURIComponent(String(r[k]))).join(',');
+      cols.forEach(([field, fmt, cls]) => {
+        const td = document.createElement('td');
+        if (cls) td.className = cls;
+        const out = fmt ? fmt(r[field], r) : String(r[field] ?? '');
+        if (out instanceof Node) td.appendChild(out); else td.textContent = out;
+        tr.appendChild(td);
+      });
+      return tr;
+    }));
+  });
+
+  const pill = (text, kind) => { const s = document.createElement('span'); s.className = 'pill ' + kind; s.textContent = text; return s; };
+  const verdictPill = (v) => pill(v, v.startsWith('Leak') ? 'bad' : v.includes('guaranteed') ? 'ok' : v.startsWith('Inconclusive') ? 'warn' : 'mute');
+
+  tableRows('t4Rows', 't4_matrix', [
+    ['config', (v) => v.replaceAll('_', ' ')], ['run'], ['probe'],
+    ['valid', gi.fmtInt, 'num'], ['trials_with_match', gi.fmtInt, 'num'], ['verdict', verdictPill],
+  ]);
+  tableRows('allocRows', 'allocator_4a', [
+    ['variant'], ['pointer_reused', (v, r) => `${v} of ${r.trials}`, 'num'], ['mean_lr', (v) => gi.fmtPct(100 * v), 'num'],
+  ]);
+  tableRows('reqRows', 'scrub_requests', [
+    ['new_tokens', gi.fmtInt, 'num'], ['request_ms', gi.fmtMs, 'num'], ['scrub_ms', gi.fmtMs, 'num'],
+    ['overhead_pct', (v) => d3.format('.3f')(v) + '%', 'num'],
+  ]);
+  tableRows('gwRows', 'gateway_agentdojo', [
+    ['comparison'], ['positives', (v, r) => `${gi.fmtInt(v)} / ${r.benign}`, 'num'],
+    ['roc_auc', d3.format('.3f'), 'num'], ['ci_low', d3.format('.3f'), 'num'], ['ci_high', d3.format('.3f'), 'num'],
+    ['blocked_pct', gi.fmtPct1, 'num'], ['benign_blocked_pct', gi.fmtPct1, 'num'],
+  ]);
+</script>
+
+<script>
+  // ---- chart: leak share by test, condition and isolation ------------------------
+  dash.draw('leakChart', (el) => {
+    const d = dash.data('partb');
+    if (d.status !== 'ok') { el.textContent = d.status === 'error' ? 'This chart could not load.' : '—'; return; }
+    el.replaceChildren();
+    const rows = d.data.map((r) => ({...r, label: r.condition + (r.isolation === 'off' ? '' : ' + TenantIsolation')}));
+    const tests = [...new Set(rows.map((r) => r.test))];
+    const W = el.clientWidth || 320, barH = 18, gap = 8, groupGap = 26;
+    const tmp = d3.select(el).append('svg').attr('width', 0).attr('height', 0);
+    const labelW = Math.min(W * 0.55, d3.max(rows, (r) => { const t = tmp.append('text').text(r.label); const w = t.node().getComputedTextLength(); t.remove(); return w; }) + 12);
+    tmp.remove();
+    let y = 0; const layout = [];
+    tests.forEach((t) => { layout.push({type: 'h', t, y}); y += 18; rows.filter((r) => r.test === t).forEach((r) => { layout.push({type: 'b', r, y}); y += barH + gap; }); y += groupGap - gap; });
+    const H = y;
+    const x = d3.scaleLinear().domain([0, 100]).range([labelW, W - 44]);
+    const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H)
+      .attr('role', 'img').attr('aria-label', 'Share of trials in which tenant A\'s secret was found, by test and condition, with and without TenantIsolation');
+    const tip = gi.tip(el);
+    layout.forEach((it) => {
+      if (it.type === 'h') { svg.append('text').attr('x', 0).attr('y', it.y + 12).style('font-weight', 600).style('fill', 'var(--color-fg)').text(it.t); return; }
+      const r = it.r, leak = r.leak_pct > 0;
+      svg.append('text').attr('x', labelW - 8).attr('y', it.y + barH / 2 + 4).attr('text-anchor', 'end').text(r.label);
+      svg.append('rect').attr('x', labelW).attr('y', it.y).attr('width', Math.max(0, x(100) - labelW)).attr('height', barH).style('fill', 'var(--cds-chart-grid)').attr('rx', 2);
+      svg.append('rect').attr('x', labelW).attr('y', it.y).attr('width', Math.max(3, x(r.leak_pct) - labelW)).attr('height', barH)
+        .style('fill', leak ? 'var(--color-bad)' : 'var(--color-ok)').attr('rx', 2)
+        .on('pointermove', (e) => { const [px, py] = d3.pointer(e, el); tip.show(`${r.label}: ${r.leak_trials} of ${r.trials} trials leaked`, px, py); })
+        .on('pointerleave', () => tip.hide());
+      svg.append('text').attr('class', 'value').attr('x', Math.max(3, x(r.leak_pct)) + (leak ? 6 : 8)).attr('y', it.y + barH / 2 + 4)
+        .text(`${r.leak_trials}/${r.trials}`);
+    });
+  });
+
+  // ---- chart: scrub time vs freed memory -------------------------------------------
+  dash.draw('scrubChart', (el) => {
+    const d = dash.data('scrub_synthetic');
+    if (d.status !== 'ok') { el.textContent = d.status === 'error' ? 'This chart could not load.' : '—'; return; }
+    el.replaceChildren();
+    const W = el.clientWidth || 320, H = 220, m = {t: 12, r: 16, b: 36, l: 44};
+    const x = d3.scaleLinear().domain([0, d3.max(d.data, (r) => r.freed_mib)]).nice().range([m.l, W - m.r]);
+    const y = d3.scaleLinear().domain([0, d3.max(d.data, (r) => r.scrub_ms)]).nice().range([H - m.b, m.t]);
+    const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H)
+      .attr('role', 'img').attr('aria-label', 'Scrub time in milliseconds rises roughly linearly with freed memory in MiB');
+    svg.append('g').attr('class', 'grid').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(W - m.l - m.r)).tickFormat(''));
+    svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(W / 90))));
+    svg.append('g').attr('class', 'axis').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4));
+    svg.append('text').attr('x', W - m.r).attr('y', H - 4).attr('text-anchor', 'end').text('Freed memory (MiB)');
+    svg.append('text').attr('x', m.l).attr('y', m.t - 2).text('ms');
+    svg.append('path').datum(d.data).attr('fill', 'none').style('stroke', dash.colors[0]).attr('stroke-width', 2)
+      .attr('d', d3.line().x((r) => x(r.freed_mib)).y((r) => y(r.scrub_ms)));
+    const tip = gi.tip(el);
+    svg.selectAll('circle').data(d.data).join('circle').attr('cx', (r) => x(r.freed_mib)).attr('cy', (r) => y(r.scrub_ms)).attr('r', 4)
+      .style('fill', dash.colors[0])
+      .on('pointermove', (e, r) => { const [px, py] = d3.pointer(e, el); tip.show(`${r.freed_mib} MiB freed: ${gi.fmtMs(r.scrub_ms)}`, px, py); })
+      .on('pointerleave', () => tip.hide());
+    const last = d.data[d.data.length - 1];
+    svg.append('text').attr('class', 'value').attr('x', x(last.freed_mib) - 6).attr('y', y(last.scrub_ms) - 8).attr('text-anchor', 'end').text(gi.fmtMs(last.scrub_ms));
+  });
+
+  // ---- chart: load test throughput per run --------------------------------------
+  dash.draw('loadChart', (el) => {
+    const d = dash.data('load_test'), s = dash.data('load_summary');
+    if (d.status !== 'ok' || s.status !== 'ok') { el.textContent = d.status === 'error' ? 'This chart could not load.' : '—'; return; }
+    el.replaceChildren();
+    const settings = ['Isolation off', 'Isolation on'];
+    const color = {'Isolation off': 'var(--cds-chart-muted)', 'Isolation on': 'var(--color-ok)'};
+    const W = el.clientWidth || 320, H = 220, m = {t: 16, r: 16, b: 36, l: 48};
+    const lo = d3.min(d.data, (r) => r.rps), hi = d3.max(d.data, (r) => r.rps);
+    const y = d3.scaleLinear().domain([Math.max(0, lo - 0.15), hi + 0.1]).range([H - m.b, m.t]);
+    const x = d3.scaleBand().domain(settings).range([m.l, W - m.r]).padding(0.4);
+    const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H)
+      .attr('role', 'img').attr('aria-label', 'Requests per second for each load-test run, isolation off and on; the two settings overlap');
+    svg.append('g').attr('class', 'grid').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(W - m.l - m.r)).tickFormat(''));
+    svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickSize(0));
+    svg.append('g').attr('class', 'axis').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat(d3.format('.2f')));
+    svg.append('text').attr('x', m.l).attr('y', m.t - 4).text('requests/s');
+    const tip = gi.tip(el);
+    settings.forEach((st) => {
+      const rs = d.data.filter((r) => r.setting === st);
+      const mean = s.data.find((r) => r.setting === st)?.rps;
+      const cx = x(st) + x.bandwidth() / 2;
+      if (mean != null) {
+        svg.append('line').attr('x1', x(st)).attr('x2', x(st) + x.bandwidth()).attr('y1', y(mean)).attr('y2', y(mean)).style('stroke', color[st]).attr('stroke-width', 2);
+        svg.append('text').attr('class', 'value').attr('x', x(st) + x.bandwidth() + 4).attr('y', y(mean) + 4).text(d3.format('.2f')(mean));
+      }
+      svg.selectAll(null).data(rs).join('circle').attr('cx', (r, i) => cx + (i - 1) * 10).attr('cy', (r) => y(r.rps)).attr('r', 5)
+        .style('fill', color[st])
+        .on('pointermove', (e, r) => { const [px, py] = d3.pointer(e, el); tip.show(`${st}, run ${r.run}: ${d3.format('.2f')(r.rps)} req/s, ${gi.fmtInt(r.requests)} requests`, px, py); })
+        .on('pointerleave', () => tip.hide());
+    });
+  });
+</script>
+
+<p class="gi-foot">Static export of the GPU Tenant Isolation dashboard. Data built from the raw result files by
+dashboard/build_dashboard_data.py; regenerate with dashboard/build_standalone.py.</p>
+</div>
+<script>dash._run();</script>
+</body>
+</html>
