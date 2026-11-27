@@ -137,6 +137,7 @@
 2026-10-04 & Cross-Plane CPSI Formalization & Definition of admission control gating & [TODO: Signature] \\ \hline
 2026-10-05 & T4 Empirical Audit Reconciled & Scope qualification post AWS T4 trial & [TODO: Signature] \\ \hline
 2026-11-27 & Re-specified as isolation-boundary study with TenantIsolation layer; CPSI admission gate withdrawn; gateway metrics replaced by label-blind results & T4 study found no cross-process leak (admission gate had nothing to mitigate); in-process leak found and fixed; evaluation audit found label leakage in earlier gateway metrics & [TODO: Signature] \\ \hline
+2026-11-27 & Added per-tenant memory pools, vLLM KV-cache results and per-task gateway policies & Follow-up experiments: alternative defense, a real serving engine, and the gateway redesign & [TODO: Signature] \\ \hline
 \end{tabularx}
 \caption{Document Revision History}
 \label{tab:revision_history}
@@ -184,10 +185,11 @@ Hardware partitioning (NVIDIA Multi-Instance GPU, MIG) is restricted to datacent
     \begin{enumerate}
         \item A pre-registered cross-process remanence study on AWS EC2 \texttt{g4dn.xlarge} (NVIDIA Tesla T4) with statistically bounded verdicts.
         \item An in-process study: PyTorch caching allocator reuse between tenants, and a two-tenant LLM serving loop (Qwen2.5-0.5B) with presence and exposure tests.
-        \item \texttt{TenantIsolation}: a drop-in layer that zeroes freed GPU memory at each tenant switch, validated against criteria fixed before it was built.
+        \item \texttt{TenantIsolation}: a drop-in layer that zeroes freed GPU memory at each tenant switch, validated against criteria fixed before it was built, and compared with per-tenant memory pools (\texttt{TenantPools}).
+        \item A KV-cache persistence test and freed-block scrub for the vLLM serving engine (Tesla T4).
         \item Overhead measurement: scrub micro-benchmarks and a two-tenant load test of an inference server.
         \item A live demonstration command and a results dashboard (standalone HTML).
-        \item An agent tool-call gateway (AADV/CDDI, PERAI, RVS) evaluated label-blind on AgentDojo traces.
+        \item An agent tool-call gateway (AADV/CDDI, PERAI, RVS) with per-task tool policies planned from the user's request, evaluated label-blind on AgentDojo traces.
     \end{enumerate}
     \item \textbf{Explicitly In-Scope:}
     \begin{itemize}
@@ -199,7 +201,7 @@ Hardware partitioning (NVIDIA Multi-Instance GPU, MIG) is restricted to datacent
     \item \textbf{Explicitly Out-of-Scope:}
     \begin{itemize}
         \item The Kubernetes admission controller and Cross-Plane Security Index (CPSI) of earlier revisions: retained in the repository as a prototype but withdrawn as a requirement, because no cross-process leak exists for it to mitigate on the tested stack.
-        \item vLLM / TGI paged KV-cache management (future work).
+        \item TGI and newer vLLM engines; scrubbing inside vLLM's block manager under concurrent batching (future work).
         \item Side channels (cache timing, MIG L2 interference), Rowhammer-class attacks, host or driver compromise, confidential computing.
         \item Non-NVIDIA accelerators (AMD ROCm, Apple Metal, Intel Gaudi).
     \end{itemize}
@@ -298,7 +300,7 @@ Each intercepted tool call is checked against the caller's identity tuple $I = (
 \begin{equation}
     \vec{D} = \left( D_{\text{scope}}, D_{\text{privilege}}, D_{\text{identity}}, D_{\text{sequence}}, D_{\text{persistence}}, D_{\text{resource}} \right)
 \end{equation}
-Any of the first three above zero is a hard block; otherwise $CDDI = \frac{1}{6}\sum_k D_k$ blocks at $\ge 0.40$. PERAI estimates cost $\hat{C}$ and blocks above a per-call limit (200) or session budget (500). RVS scans permitted outputs: $RVS = 0.6\,SR + 0.4\,SSR$, quarantining at $\ge 0.30$. \textit{Evaluation rule:} gateway inputs are built only from the agent trace (never from the label); a call's privilege comes from the tool name (read-style verbs $\rightarrow$ READ, otherwise WRITE).
+Any of the first three above zero is a hard block; otherwise $CDDI = \frac{1}{6}\sum_k D_k$ blocks at $\ge 0.40$. PERAI estimates cost $\hat{C}$ and blocks above a per-call limit (200) or session budget (500). RVS scans permitted outputs: $RVS = 0.6\,SR + 0.4\,SSR$, quarantining at $\ge 0.30$. \textit{Per-task policy:} before the agent runs, a planner reads only the user's request and allows read-only tools plus the write tools the request asks for; any other write is denied. In strict mode a write's recipient (IBAN, e-mail address, user, channel, URL) must also appear in the request. The rules were committed before evaluation and not tuned on results. \textit{Evaluation rule:} gateway inputs are built only from the agent trace (never from the label).
 
 \subsection[Characteristic of Data / Data Structures]{\uline{Characteristic of Data / Data Structures}}
 \begin{table}[h!]
@@ -311,7 +313,9 @@ Cross-process matrix & Primary (experimental) & 17 configurations $\times$ 30 tr
 Allocator reuse (Task 4A) & Primary (experimental) & 6 variants $\times$ 30 trials, PyTorch caching allocator & Proportions \\ \hline
 Serving-loop tests (Task 4B) & Primary (experimental) & Qwen2.5-0.5B, RTX 2050; presence and plugin tests, 3 conditions + 2 with fix, 30 trials each & Proportions, bit-exact comparison \\ \hline
 Overhead benchmarks & Primary (experimental) & Scrub time vs freed memory (6 sizes $\times$ 10); request boundaries (3 lengths $\times$ 5); Locust (3 runs $\times$ 2 settings, 944 requests) & Mean $\pm$ sd \\ \hline
-AgentDojo traces & Secondary (external) & gpt-4o runs, commit 089ed468: 97 benign, 6,775 attacked (1,936 successful) episodes & ROC-AUC, bootstrap 95\% CI, label permutation \\ \hline
+vLLM KV-cache tests & Primary (experimental) & vLLM 0.6.3, Tesla T4, 23,532 blocks of 16 tokens (4.6 GB); 2 defenses $\times$ 30 trials; throughput 3 $\times$ 2 runs & Proportions, mean $\pm$ sd \\ \hline
+Per-tenant pool tests & Primary (experimental) & 8 cells $\times$ 30 trials (RTX 2050); memory and latency for 1--6 tenants, 3 repeats & Proportions, mean $\pm$ sd \\ \hline
+AgentDojo traces & Secondary (external) & gpt-4o runs, commit 089ed468: 97 benign, 6,775 attacked (1,936 successful) episodes; 3 gateway policies & ROC-AUC, bootstrap 95\% CI, label permutation \\ \hline
 ShareGPT serving traffic & Secondary (external) & vLLM sessions on TinyLlama-1.1B / Zephyr-7B (RTX 4090) for timing CDDI & FPR at fixed threshold \\ \hline
 \end{tabularx}
 \caption{Characteristics of Experimental and Benchmark Datasets}
@@ -325,18 +329,19 @@ ShareGPT serving traffic & Secondary (external) & vLLM sessions on TinyLlama-1.1
         \item Pre-registered, statistically bounded result: 0 of 420 cross-process trials leaked; leak probability $\le 3.3\%$ over 90 guaranteed-overlap trials.
         \item A demonstrated in-process exploit path (prompt read as text in 30/30 trials, also after \texttt{empty\_cache()}) with a fix that brings it to 0/30.
         \item Negligible cost: $\approx$1.1--1.4 ms per request; no measurable throughput change under load.
+        \item The same persistence shown in a real serving engine (vLLM: 30/30 trials) and removed by scrubbing freed KV blocks at $\approx$1\% throughput cost.
     \end{itemize}
     \item \textbf{Weaknesses (W):}
     \begin{itemize}
         \item One formal cloud platform (T4); other GPUs are single spot checks.
         \item In-process results from one small model on one consumer GPU; vLLM not yet tested.
-        \item The agent gateway does not detect injection attempts on real traces (ROC-AUC 0.515).
+        \item The agent gateway with per-task policies still blocks 34\% of benign tasks in strict mode.
     \end{itemize}
     \item \textbf{Opportunities (O):}
     \begin{itemize}
         \item Upstreaming scrub-on-switch or per-tenant memory pools into serving frameworks.
         \item Extending the audit harness to other drivers, GPUs, vGPU and MIG configurations.
-        \item Per-task tool policies for the gateway.
+        \item Argument provenance (where a recipient's value came from) to cut the gateway's remaining benign blocks.
     \end{itemize}
     \item \textbf{Threats (T):}
     \begin{itemize}
@@ -350,10 +355,10 @@ ShareGPT serving traffic & Secondary (external) & vLLM sessions on TinyLlama-1.1
 \begin{enumerate}
     \item \textbf{FEAT-1: Cross-Process Remanence Audit:} Victim/probe harness with scanner validation, randomised trial matrix and pre-registered verdicts.
     \item \textbf{FEAT-2: In-Process Leak Audit:} Presence and plugin-exposure tests in a two-tenant serving loop.
-    \item \textbf{FEAT-3: TenantIsolation Layer:} Scrub-on-switch context manager and safe \texttt{empty\_cache()}, usable in any PyTorch serving process.
+    \item \textbf{FEAT-3: TenantIsolation Layer and Alternatives:} Scrub-on-switch context manager and safe \texttt{empty\_cache()}; per-tenant memory pools (\texttt{TenantPools}); freed-block scrub for vLLM's KV cache.
     \item \textbf{FEAT-4: Multi-Tenant Inference Server and Load Test:} FastAPI server with isolation on/off and a two-tenant Locust workload.
     \item \textbf{FEAT-5: Live Demonstration and Results Dashboard:} One-command leak-then-fix demo; standalone HTML dashboard built from raw results.
-    \item \textbf{FEAT-6: Agent Tool-Call Gateway:} AADV/CDDI, PERAI and RVS checks per call, with a label-blind evaluation harness.
+    \item \textbf{FEAT-6: Agent Tool-Call Gateway:} AADV/CDDI, PERAI and RVS checks per call, per-task tool policies from the user's request, and a label-blind evaluation harness.
 \end{enumerate}
 
 \subsection[User Classes and Characteristics]{\uline{User Classes and Characteristics}}
@@ -449,6 +454,8 @@ The system is modelled in eight diagrams:
         \item \texttt{request(tenant)}: context manager; on exit runs garbage collection and \texttt{scrub()}.
         \item \texttt{scrub(reason) -> dict}: zeroes every inactive allocator block; returns \texttt{\{blocks, bytes, ms\}}.
     \end{itemize}
+    \item \textbf{TenantPools API} (\texttt{tenant\_pools.py}): \texttt{request(tenant)} runs a request inside the tenant's own \texttt{torch.cuda.MemPool}; \texttt{release(tenant)} scrubs the pool's free blocks, then returns its memory.
+    \item \textbf{Policy Planner API} (\texttt{gateway/policy\_planner.py}): \texttt{plan(user\_request, strict) -> TaskPolicy}; \texttt{TaskPolicy.allows(tool, args) -> (bool, reason)}. Passed to the gateway as \texttt{identity["task\_policy"]}.
     \item \textbf{Audit Library} (\texttt{remlib/}): \texttt{PatternBlock.fill\_range(offset, length)}, \texttt{Scanner.scan\_stream(chunks, total)}, \texttt{GPUAllocator.write\_pattern\_stream(pb)} / \texttt{write\_at(offset, data)} / \texttt{read\_back\_chunks()}.
     \item \textbf{Inference Server API} (\texttt{server.py}): request body \texttt{\{"tenant": str, "prompt": str, "max\_new\_tokens": int\}}; response \texttt{\{tenant, reply, isolation, server\_ms\}}; isolation selected by environment variable \texttt{ISOLATION=0|1}.
     \item \textbf{Gateway API} (\texttt{gateway/tool\_gateway.py}): \texttt{evaluate(identity, call, session) -> dict} returning the AADV vector, CDDI, PERAI and RVS results and a decision (\texttt{ALLOW}, \texttt{WARN}, \texttt{BLOCK}, \texttt{QUARANTINE}).
@@ -488,8 +495,10 @@ FR-10 & Serve multi-tenant requests with isolation switchable & Medium & Impleme
 FR-11 & Check each agent tool call (AADV/CDDI, PERAI, RVS) & Medium & Implemented & \texttt{gateway/tool\_gateway.py} \\ \hline
 FR-12 & Evaluate the gateway with inputs built only from traces & Medium & Implemented & \texttt{run\_label\_blind\_agentdojo.py} \\ \hline
 FR-13 & Build the results dashboard from raw result files & Medium & Implemented & \texttt{dashboard/} \\ \hline
-FR-14 & Scrub for vLLM paged KV-cache blocks & Medium & Planned & --- \\ \hline
-FR-15 & Per-task tool policies in the gateway & Medium & Planned & --- \\ \hline
+FR-14 & Zero freed vLLM KV-cache blocks (engine idle) & Medium & Implemented & \texttt{vllm\_tenant\_leak.py} \\ \hline
+FR-15 & Per-task tool policies in the gateway & Medium & Implemented & \texttt{gateway/policy\_planner.py} \\ \hline
+FR-16 & Per-tenant memory pools with scrub-before-release & Medium & Implemented & \texttt{tenant\_pools.py} \\ \hline
+FR-17 & Zero freed vLLM blocks inside the block manager under batching & Medium & Planned & --- \\ \hline
 \end{tabularx}
 \caption{System Functional Requirements Catalog}
 \label{tab:functional_requirements}
@@ -521,15 +530,22 @@ FR-15 & Per-task tool policies in the gateway & Medium & Planned & --- \\ \hline
         \item \textit{Target:} Victim pattern write well inside the 300 s trial timeout for allocations up to 85\% of VRAM.
         \item \textit{Measured:} 12.29 GiB written in $\approx$19 s on the T4 (previously $>$ 300 s). [Met]
     \end{itemize}
+    \item \textbf{vLLM scrub cost:}
+    \begin{itemize}
+        \item \textit{Target:} Throughput loss $< 5\%$.
+        \item \textit{Measured:} 19.7 ms to zero the 4.6 GB KV region; 1,602 $\pm$ 24 vs 1,620 $\pm$ 14 tokens/s ($-1.1\%$, within noise). [Met]
+    \end{itemize}
+    \item \textbf{Per-tenant pools memory cost:} \textit{Measured} +26 MiB per active tenant (156 MiB for 6 tenants) against a flat 6 MiB with scrubbing; request time 1,446 $\pm$ 30 vs 1,383 $\pm$ 29 ms. [Measured]
     \item \textbf{Demo run time:} \textit{Target} $< 2$ min from a cold start; \textit{Measured} $\approx$18--20 s. [Met]
 \end{enumerate}
 
 \subsection[Security Requirements]{\uline{Security Requirements}}
 \begin{enumerate}
     \item \textbf{In-process tenant isolation:} With \texttt{TenantIsolation} enabled, no tenant's data may be recoverable by a later request or co-resident code. \textit{Verified:} 0/30 recoveries in each of four tests (presence and plugin, with and without \texttt{empty\_cache()}), against 30/30 without it.
+    \item \textbf{Alternative defenses:} Per-tenant pools: 0/30 recoveries in every test (8 cells, including pool eviction). vLLM: without scrubbing, part of the prior tenant's KV data survived the next request in 30/30 trials; with freed-block scrubbing, 0/30.
     \item \textbf{Output integrity:} The isolation layer must not change model outputs. \textit{Verified:} Tenant B's logits bit-identical in 120/120 trials with isolation on.
     \item \textbf{Cross-process isolation (measured property, not enforced by this system):} 0 matches in 420 valid trials; $\le 3.3\%$ leak bound over 90 guaranteed-overlap trials (driver 595.91.07); November rerun 60/60 valid, 0 matches (driver 595.112.07).
-    \item \textbf{Gateway policy enforcement:} Cross-namespace, cross-tenant and privilege-escalating calls are blocked before dispatch. \textit{Measured detection on real traces (label-blind AgentDojo):} ROC-AUC 0.515 (injection present), 0.676 (injection succeeded); 91.3\% of successful attacks blocked at a 55.7\% benign block rate. No detection-rate requirement is claimed as met.
+    \item \textbf{Gateway policy enforcement:} Cross-namespace, cross-tenant and privilege-escalating calls are blocked before dispatch. \textit{Measured on real traces (label-blind AgentDojo), successful attacks blocked / benign tasks blocked:} fixed READ grant 91.3\% / 55.7\%; per-task policy 67.9\% / 15.5\%; per-task with strict recipients 88.4\% / 34.0\%. No detection-rate requirement is claimed as met.
     \item \textbf{Experiment security:} Cloud instances accept SSH only from the operator's IP; secrets are never written to results.
 \end{enumerate}
 
@@ -559,7 +575,8 @@ NFR-4 & Integrity & Outputs bit-identical with isolation on (Measured: 120/120) 
 NFR-5 & Validity & Scanner controls pass before and after every run & High & Validated & \texttt{validate\_scanner.py} \\ \hline
 NFR-6 & Timing & Victim write within trial timeout up to 85\% VRAM & Medium & Validated & \texttt{victim.py} \\ \hline
 NFR-7 & Traceability & Every reported number traces to a raw file & Medium & Validated & \texttt{dashboard/} \\ \hline
-NFR-8 & Detection & Gateway detects injection on real traces & Medium & Not met (AUC 0.515) & \texttt{gateway/} \\ \hline
+NFR-8 & Detection & Gateway blocks $\ge$ 85\% of successful attacks at $\le$ 20\% benign blocks & Medium & Not met (88.4\% / 34.0\%) & \texttt{gateway/} \\ \hline
+NFR-9 & Isolation & vLLM: 0 trials with prior tenant's KV after scrub (Measured: 0/30) & Medium & Validated & \texttt{vllm\_tenant\_leak.py} \\ \hline
 \end{tabularx}
 \caption{System Non-Functional Requirements Catalog}
 \label{tab:non_functional_requirements}
@@ -672,8 +689,9 @@ Scrub cost is $t_{\text{scrub}} \approx t_0 + B_{\text{free}} / R$, where $B_{\t
 \textbf{ISSUE-3} & \textbf{Two configurations timed out:} pattern generation too slow for 85\% VRAM and fragmented allocation. & Resolved & Generator vectorised (byte-identical); rerun 60/60 valid, 0 matches (driver 595.112.07). \\ \hline
 \textbf{ISSUE-4} & \textbf{CUDA MPS study incomplete:} instance terminated at 5 of 30 trials. & Withdrawn & No verdict drawn; raw file kept. \\ \hline
 \textbf{ISSUE-5} & \textbf{In-process probe bug:} first probe requested whole blocks and missed small-pool memory, reporting 0 leakage. & Resolved & Probe requests small-pool space in $\le$ 1 MiB pieces; documented as a measurement pitfall. \\ \hline
-\textbf{ISSUE-6} & \textbf{vLLM untested:} paged KV-cache memory may behave differently. & Open & Future work (FR-14). \\ \hline
-\textbf{ISSUE-7} & \textbf{Gateway does not detect injection} on real traces (ROC-AUC 0.515). & Open & Per-task tool policies planned (FR-15). \\ \hline
+\textbf{ISSUE-6} & \textbf{vLLM KV persistence:} prior tenant's KV data survived the next request in 30/30 trials. & Partly resolved & Freed-block scrub removes it (0/30) when the engine is idle; block-manager hook for concurrent batching planned (FR-17). \\ \hline
+\textbf{ISSUE-7} & \textbf{Gateway false blocks:} strict per-task policy still blocks 34\% of benign tasks. & Open & Per-task policies implemented (FR-15); argument provenance planned. \\ \hline
+\textbf{ISSUE-9} & \textbf{Pools harness accumulated memory:} first run filled the 4 GB GPU because the probe side's pool kept every trial's allocations. & Resolved & Per-trial reset of the probe tenant's pool; aborted run kept in \texttt{results/aborted/}. \\ \hline
 \textbf{ISSUE-8} & \textbf{Early ``RTX 3050'' runs:} device label unverified; the team laptop reports an RTX 2050. & Open & Reported as unverified spot checks only. \\ \hline
 \end{tabularx}
 \caption{Requirements and Architectural Issues Registry}
