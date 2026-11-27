@@ -14,3 +14,6 @@ Thumbs.db
 
 # Third-party benchmark checkouts (clone locally; see external_validation/run_label_blind_agentdojo.py)
 external_validation/sources/
+
+# Personal study notes (kept local, not committed)
+study_guide/
