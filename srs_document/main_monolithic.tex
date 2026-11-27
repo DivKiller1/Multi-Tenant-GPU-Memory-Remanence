@@ -202,8 +202,8 @@ Hardware partitioning (NVIDIA Multi-Instance GPU, MIG) is restricted to datacent
     \item \textbf{Explicitly Out-of-Scope:}
     \begin{itemize}
         \item The Kubernetes admission controller and Cross-Plane Security Index (CPSI) of earlier revisions: retained in the repository as a prototype but withdrawn as a requirement, because no cross-process leak exists for it to mitigate on the tested stack.
-        \item TGI and newer vLLM engines; scrubbing inside vLLM's block manager under concurrent batching (future work).
-        \item Side channels (cache timing, MIG L2 interference), Rowhammer-class attacks, host or driver compromise, confidential computing.
+        \item TGI and newer vLLM engines.
+        \item Hardware side channels (cache timing, MIG L2 interference), Rowhammer-class attacks, host or driver compromise, confidential computing.
         \item Non-NVIDIA accelerators (AMD ROCm, Apple Metal, Intel Gaudi).
     \end{itemize}
 \end{itemize}
@@ -1093,7 +1093,7 @@ FR-19 & Per-tenant salt in vLLM's prefix-cache key (no cross-tenant cache sharin
     \item \textbf{In-process tenant isolation:} With \texttt{TenantIsolation} enabled, no tenant's data may be recoverable by a later request or co-resident code. \textit{Verified:} 0/30 recoveries in each of four tests (presence and plugin, with and without \texttt{empty\_cache()}), against 30/30 without it.
     \item \textbf{Alternative defenses:} Per-tenant pools: 0/30 recoveries in every test (8 cells, including pool eviction). vLLM: without scrubbing, part of the prior tenant's KV data survived the next request in 30/30 trials; with freed-block scrubbing, 0/30. Under concurrent batching, 58\% of a finished tenant's KV values remained one step later without the block-manager hook and 0.5\% (noise floor) with it; other tenants' outputs identical in 30/30 trials. Prefix-cache timing channel: an API client identified another tenant's document in 30/30 trials with a shared cache and 5/30 (chance) with a per-tenant cache salt.
     \item \textbf{Output integrity:} The isolation layer must not change model outputs. \textit{Verified:} Tenant B's logits bit-identical in 120/120 trials with isolation on.
-    \item \textbf{Cross-process isolation (measured property, not enforced by this system):} 0 matches in 420 valid trials; $\le 3.3\%$ leak bound over 90 guaranteed-overlap trials (driver 595.91.07); November rerun 60/60 valid, 0 matches (driver 595.112.07).
+    \item \textbf{Cross-process isolation (measured property, not enforced by this system):} 0 matches in 420 valid trials; $\le 3.3\%$ leak bound over 90 guaranteed-overlap trials (driver 595.91.07); November rerun 60/60 valid, 0 matches (driver 595.112.07). Under CUDA MPS with clients run one after another: 90/90 valid, 0 matches ($\le 5.0\%$ over 60 full-coverage trials).
     \item \textbf{Gateway policy enforcement:} Cross-namespace, cross-tenant and privilege-escalating calls are blocked before dispatch. \textit{Measured on real traces (label-blind AgentDojo), successful attacks blocked / benign tasks blocked:} fixed READ grant 91.3\% / 55.7\%; per-task policy 67.9\% / 15.5\%; per-task with strict recipients 88.4\% / 34.0\%; per-task with argument provenance 86.2\% / 16.5\%. No detection-rate requirement is claimed as met.
     \item \textbf{Experiment security:} Cloud instances accept SSH only from the operator's IP; secrets are never written to results.
 \end{enumerate}
@@ -1236,7 +1236,7 @@ Scrub cost is $t_{\text{scrub}} \approx t_0 + B_{\text{free}} / R$, where $B_{\t
 \textbf{ISSUE-1} & \textbf{No cross-process leak to mitigate:} the original Kubernetes admission gate targeted a leak the T4 study did not observe (0/420). & Resolved & Requirement withdrawn; prototype kept in the repository; project re-specified around the in-process boundary. \\ \hline
 \textbf{ISSUE-2} & \textbf{Label leakage in earlier gateway metrics:} internal ROC-AUC 0.8741, AgentDojo ROC-AUC 1.0 / 100\% recall and ``58 unique preventions'' depended on the label. & Resolved & Withdrawn; replaced by label-blind AgentDojo evaluation (\texttt{EVALUATION\_VALIDITY\_AUDIT.md}). \\ \hline
 \textbf{ISSUE-3} & \textbf{Two configurations timed out:} pattern generation too slow for 85\% VRAM and fragmented allocation. & Resolved & Generator vectorised (byte-identical); rerun 60/60 valid, 0 matches (driver 595.112.07). \\ \hline
-\textbf{ISSUE-4} & \textbf{CUDA MPS study incomplete:} instance terminated at 5 of 30 trials. & Withdrawn & No verdict drawn; raw file kept. \\ \hline
+\textbf{ISSUE-4} & \textbf{CUDA MPS study incomplete:} October instance terminated at 5 of 30 trials. & Resolved & Rerun in November: 90/90 valid, 0 matches (driver 595.112.07; clients ran one after another). \\ \hline
 \textbf{ISSUE-5} & \textbf{In-process probe bug:} first probe requested whole blocks and missed small-pool memory, reporting 0 leakage. & Resolved & Probe requests small-pool space in $\le$ 1 MiB pieces; documented as a measurement pitfall. \\ \hline
 \textbf{ISSUE-6} & \textbf{vLLM KV persistence:} prior tenant's KV data survived the next request in 30/30 trials. & Resolved & Freed-block scrub when idle (0/30) and a block-manager hook under concurrent batching (58\% $\rightarrow$ 0.5\%, outputs unchanged) (FR-14, FR-17). \\ \hline
 \textbf{ISSUE-7} & \textbf{Gateway false blocks:} strict per-task policy blocked 34\% of benign tasks. & Resolved on AgentDojo & Argument provenance (FR-18): 86.2\% of successful attacks blocked at 16.5\% benign; narrow margin, one benchmark. \\ \hline

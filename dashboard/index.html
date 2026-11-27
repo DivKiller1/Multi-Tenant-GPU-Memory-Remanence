@@ -93,7 +93,7 @@
           <tbody data-draw="t4Rows"></tbody>
         </table>
       </div>
-      <p class="muted">Tesla T4 on AWS g4dn.xlarge. Oct 2026: driver 595.91.07. Nov 2026 rerun with the fixed pattern generator: driver 595.112.07, reported separately. Both previously timed-out configurations now have 30 valid trials.</p>
+      <p class="muted">Tesla T4 on AWS g4dn.xlarge. Oct 2026: driver 595.91.07. Nov 2026 rerun with the fixed pattern generator: driver 595.112.07, reported separately. Both previously timed-out configurations now have 30 valid trials. CUDA MPS rows (driver 595.112.07): victim and probe both ran as MPS clients, one after the other; 0 matches in 60 full-VRAM trials bounds that case at ≤ 5.0%. Clients alive at the same time were not tested.</p>
     </div>
   </section>
 
@@ -255,9 +255,9 @@
     <span class="eyebrow">Roadmap</span>
     <h2>What comes next</h2>
     <ol class="next">
-      <li>CUDA MPS: processes sharing one GPU context, the boundary between "separate processes" and "one process".</li>
       <li>Package TenantIsolation and the vLLM hook as an installable library.</li>
       <li>Repeat the in-process tests with a larger model on a datacenter GPU.</li>
+      <li>CUDA MPS with victim and attacker alive at the same time.</li>
       <li>Write up as a short paper: process boundary, in-process leak, fix and cost.</li>
     </ol>
   </section>

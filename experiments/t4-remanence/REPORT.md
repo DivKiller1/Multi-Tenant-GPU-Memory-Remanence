@@ -19,7 +19,7 @@ This study investigated whether sensitive cryptographic data written to GPU VRAM
   3. **In-Process Allocator Multi-Tenancy (TASK 4 Part A):** 180 valid trials ($n = 30$ across 6 conditions in `task4_allocator_20261006T151854Z.jsonl`).
 * **What did NOT RUN / Inconclusive:**
   1. **`size_85pct_vram` & `alloc_fragmented` (60 trials):** Declared **INVALID / INCONCLUSIVE**. Both timed out (>300 seconds) on CPU-side pattern generation. Generator fixed in Amendment 003 (byte-identical, ~25× faster). Rerun Nov 2026 on driver 595.112.07: 30/30 valid each, 0 matches (Amendment 003 §4; separate environment).
-  2. **CUDA MPS Matrix (TASK 5):** **WITHDRAWN** (Amendment 003 §2). Initiated under `nvidia-cuda-mps-control -d`; the raw file holds $n = 5$ valid `mps_baseline` trials (0 matches) before the instance was terminated. No verdict is drawn. (Earlier drafts said $n = 8$; the raw file does not support that.)
+  2. **CUDA MPS Matrix (TASK 5):** the October attempt stopped at $n = 5$ and was withdrawn (Amendment 003 §2; earlier drafts wrongly said $n = 8$). **Rerun and completed 2026-11-27** on driver 595.112.07: 90/90 valid, 0 matches; 0/60 with a full-coverage probe (upper bound $\le 5.0\%$). Clients ran one after another. Separate environment; see Amendment 004.
   3. **vLLM In-Process Canary (TASK 4 Part B):** **RUN 2026-11-27 in a HuggingFace serving loop** (not vLLM): co-resident code read the prior tenant's prompt in 30/30 trials; fixed by TenantIsolation (0/30). See `experiments/inprocess_isolation/PREREGISTRATION_4B.md`.
   4. **Dynamic Persistence Mode Toggling:** **NOT RUN**. Persistence mode remained ON throughout all cloud trials.
 
@@ -123,5 +123,5 @@ PyTorch's caching allocator was evaluated across 180 trials ($n = 30$ per condit
 | 60 invalid timeout trials recorded | `results/raw/matrix_20261005T083343Z.jsonl` | 60 lines with `valid: false`, `invalid_reason: victim_exit_code_-1` |
 | Guaranteed overlap zero remanence ($n=90$) | `results/raw/matrix_20261005T083343Z.jsonl` | 30 trials each for `probe_all_free_vram`, `exit_sigkill_all_free`, `exit_no_destroy_all_free` |
 | PyTorch in-process stale state retention ($n=180$) | `results/raw/task4_allocator_20261006T151854Z.jsonl` | 150 trials with `lr: 1.0000`, 30 trials (`larger`) with `lr: 0.0000` |
-| CUDA MPS trial initiation | `results/raw/matrix_mps_20261006T163025Z.jsonl` | 5 valid `mps_baseline` trials (0 matches) before termination; study withdrawn (Amendment 003) |
+| CUDA MPS: 90 trials, 0 matches (Nov 2026) | `results/raw/rerun_20261127_mps/matrix_mps_20261127T115257Z.jsonl` | 90 valid; `exact_block_matches: 0` (Amendment 004) |
 | Exact hardware & driver environment | `results/raw/env_20261005T083343Z.json` | `Tesla T4`, `driver_version: 595.91.07`, `cuda_driver_version: 12.4` |

@@ -38,7 +38,8 @@ def write(name, rows, inputs):
 
 # --- 1. T4 cross-process matrix (Oct 2026) + Nov 2026 reruns ----------------
 PROBE = {"probe_all_free_vram": "all free VRAM", "exit_sigkill_all_free": "all free VRAM",
-         "exit_no_destroy_all_free": "all free VRAM", "concurrent_victim_alive": "all free VRAM"}
+         "exit_no_destroy_all_free": "all free VRAM", "concurrent_victim_alive": "all free VRAM",
+         "mps_probe_all_free_vram": "all free VRAM", "mps_exit_sigkill_all_free": "all free VRAM"}
 
 
 def t4_rows(path, run_label, driver):
@@ -70,8 +71,12 @@ for sub in sorted(glob.glob(str(T4 / "rerun_20261126_*"))):
     for f in glob.glob(os.path.join(sub, "matrix_*.jsonl")):
         rows += t4_rows(f, "Nov 2026 rerun", "595.112.07")
         inputs.append(f)
+for f in sorted(glob.glob(str(T4 / "rerun_20261127_mps/matrix_mps_*.jsonl"))):
+    rows += t4_rows(f, "Nov 2026 CUDA MPS", "595.112.07")
+    inputs.append(f)
 order = {"Leak (control)": 0, "No leak (guaranteed overlap)": 1, "No leak (weak evidence)": 2, "Inconclusive (timeouts)": 3}
-rows.sort(key=lambda r: (r["run"] != "Oct 2026", order.get(r["verdict"], 9), r["config"]))
+RUNS = ["Oct 2026", "Nov 2026 rerun", "Nov 2026 CUDA MPS"]
+rows.sort(key=lambda r: (RUNS.index(r["run"]), order.get(r["verdict"], 9), r["config"]))
 write("t4_matrix", rows, inputs)
 
 # --- 2. Task 4A: PyTorch allocator, two tenants --------------------------------

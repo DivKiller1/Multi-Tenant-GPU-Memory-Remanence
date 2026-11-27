@@ -77,7 +77,7 @@ d:\Multi-Tenant-GPU-Memory-Remanence\
 | **Timed-Out Configs (`size_85pct`, `alloc_fragmented`)** | 60 + 60 | 0 + 60 | **NO_LEAK_OBSERVED (weak, rerun)** | Oct: 300 s timeouts. Nov rerun after the generator fix (driver 595.112.07): 30/30 valid each, 0 matches. |
 | **Post-Matrix Validation** | 3 controls | 3 | **PASS** | Re-verified scanner sensitivity post-run. |
 | **In-Process Allocator Multi-Tenancy (Task 4A)** | 180 | 180 | **COMPLETED** | **100% data recovered ($LR = 1.000$)** under same-size, smaller-size, and LIFO ordering. |
-| **CUDA MPS Matrix (Task 5)** | 5 executed | 5 | **WITHDRAWN** | Interrupted when the EC2 instance was terminated; withdrawn (Amendment 003). |
+| **CUDA MPS Matrix (Task 5)** | 90 | 90 | **NO_LEAK_OBSERVED (rerun)** | Nov 2026, driver 595.112.07, sequential clients: 0 matches (Amendment 004). October attempt (5 trials) withdrawn. |
 | **In-Process HuggingFace Serving Loop (Task 4B)** | 300 | 300 | **LEAK (co-resident code); FIXED** | Plugin read prior tenant's prompt as text 30/30 (also after `empty_cache()`); TenantIsolation 0/30; normal output unaffected. |
 
 ---
@@ -95,4 +95,4 @@ Status as of 2026-11-26 (see `HANDOVER_INDEX.md` §3a):
 2. ~~Task 4 Part B~~: **done** on the RTX 2050 (HuggingFace, Qwen2.5-0.5B), with the `TenantIsolation` fix and its overhead measured (`experiments/inprocess_isolation/`).
 3. ~~Align Project Docs 01–07~~: **done**, plus README and THREAT_MODEL. Superseded files moved to `archive/`; SRS re-specified 2026-11-27.
 4. ~~Gateway evaluation circularity~~: **audited**; leaked metrics withdrawn; label-blind AgentDojo evaluation added (`evaluation/EVALUATION_VALIDITY_AUDIT.md`).
-5. ~~CUDA MPS~~: **withdrawn** (n = 5).
+5. ~~CUDA MPS~~: **rerun and completed** 2026-11-27 (90/90 valid, 0 matches; Amendment 004).
