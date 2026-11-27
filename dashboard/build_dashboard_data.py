@@ -134,7 +134,7 @@ write("pools_memory", rows, [fp])
 # --- 3c. vLLM paged KV cache (Tesla T4) -------------------------------------------
 VL = IP / "vllm_t4"
 rows, inputs = [], []
-for f in sorted(glob.glob(str(VL / "vllm_*.jsonl"))):
+for f in sorted(glob.glob(str(VL / "vllm_none_*.jsonl")) + glob.glob(str(VL / "vllm_scrub_*.jsonl"))):
     rs = jsonl(f)
     rows.append({"defense": "Scrub freed KV blocks" if rs[0]["defense"] == "scrub" else "None",
                  "trials": len(rs), "a_blocks_mean": sum(r["a_blocks"] for r in rs) / len(rs),
@@ -151,6 +151,33 @@ for r in rows:
     tps = [x["tok_per_s"] for x in vb["runs"] if x["scrub"] == mode]
     r["tokens_per_s"] = sum(tps) / len(tps)
 write("vllm_kv", rows, inputs + [fvb])
+
+# --- 3d. vLLM block-manager scrub under concurrent batching --------------------------
+rows, inputs = [], []
+for f in sorted(glob.glob(str(VL / "vllm_blockscrub_*.jsonl"))):
+    rs = jsonl(f)
+    mean = lambda k: sum(r[k] for r in rs if r[k] is not None) / max(1, sum(r[k] is not None for r in rs))
+    rows.append({"defense": "Block-manager hook" if rs[0]["defense"] == "hook" else "None",
+                 "trials": len(rs),
+                 "present_next_step_pct": 100 * mean("a_intact_first_step_after"),
+                 "present_after_10_steps_pct": 100 * mean("a_intact_after_10_steps"),
+                 "present_at_end_pct": 100 * mean("a_intact_at_end")})
+    inputs.append(f)
+by_def = {r["defense"]: r for r in rows}
+hook = [jsonl(f) for f in glob.glob(str(VL / "vllm_blockscrub_hook_*.jsonl"))][0]
+none = [jsonl(f) for f in glob.glob(str(VL / "vllm_blockscrub_none_*.jsonl"))][0]
+same_other = sum(a["other_outputs"] == b["other_outputs"] for a, b in zip(none, hook))
+same_b = sum(a["b_output"] == b["b_output"] for a, b in zip(none, hook))
+fbb = sorted(glob.glob(str(VL / "vllm_blockscrub_bench_*.json")))[-1]
+bb = json.load(open(fbb))
+for r in rows:
+    mode = "on" if r["defense"] != "None" else "off"
+    runs = [x for x in bb["runs"] if x["hook"] == mode]
+    r["tokens_per_s"] = sum(x["tok_per_s"] for x in runs) / len(runs)
+    r["zero_ms_per_batch"] = sum(x["zero_ms_total"] for x in runs) / len(runs)
+    r["outputs_identical_to_no_hook"] = f"{same_other}/{len(none)} others, {same_b}/{len(none)} B" \
+        if mode == "on" else "reference"
+write("vllm_blockscrub", rows, inputs + [fbb])
 
 # --- 4. Scrub cost -------------------------------------------------------------
 fb = sorted(glob.glob(str(IP / "bench_scrub_*.json")))[-1]
@@ -179,7 +206,9 @@ write("load_test", rows, inputs)
 # --- 6. Agent gateway, label-blind AgentDojo -------------------------------------
 rows, inputs = [], []
 for suffix, policy in (("", "Fixed READ grant"), ("_task", "Per-task policy"),
-                       ("_task_strict", "Per-task, strict recipients")):
+                       ("_task_strict", "Per-task, strict recipients"),
+                       ("_task_provenance", "Per-task + provenance"),
+                       ("_task_provenance_ablated", "Per-task + provenance (ablated markers)")):
     fg = ROOT / f"external_validation/results/label_blind_agentdojo{suffix}.json"
     g = json.load(open(fg))
     for key, label in [("benign_vs_attacked", "Injection present vs benign"),
