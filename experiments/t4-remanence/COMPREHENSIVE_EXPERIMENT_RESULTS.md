@@ -16,7 +16,7 @@
 | **TASK 3** | Pre-registered factor matrix ($n \ge 30$) | **COMPLETED** | 510 total trials scheduled; 420 VALID cross-process trials; 30 VALID control trials; 60 invalid timeouts. |
 | **TASK 4A** | PyTorch allocator multi-tenant reuse | **COMPLETED** | 180 trials executed across 6 variants ($n = 30$ each). Evaluated same size, mismatch, and LIFO ordering. |
 | **TASK 4B** | In-process serving loop (HuggingFace, Qwen2.5-0.5B) | **LEAK TO CO-RESIDENT CODE; FIXED** | Plugin read prior tenant's prompt 30/30 (also after `empty_cache()`); TenantIsolation 0/30. vLLM untested. See `experiments/inprocess_isolation/`. |
-| **TASK 5** | CUDA Multi-Process Service (MPS) study | **WITHDRAWN** | 5 valid `mps_baseline` trials (0 matches) before instance termination; withdrawn without verdict (Amendment 003 §2). Earlier drafts said $n = 8$. |
+| **TASK 5** | CUDA Multi-Process Service (MPS) study | **NO_LEAK_OBSERVED (rerun)** | Nov 2026, driver 595.112.07: 90/90 valid, 0 matches; 0/60 full-coverage (≤ 5.0%); sequential clients (Amendment 004). The October attempt (5 trials) was withdrawn. |
 | **TASK 6** | Comprehensive report rewrite | **COMPLETED** | Overlap-aware statistical verdicts, Wilson 95% CIs, Rule-of-Three bounds, threats to validity, and traceability matrix. |
 
 ---

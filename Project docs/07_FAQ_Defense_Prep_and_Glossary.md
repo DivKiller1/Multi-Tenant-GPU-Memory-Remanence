@@ -31,7 +31,7 @@ A measurement study of where GPU memory isolation between AI-inference tenants h
 | **Pre-registration / amendment** | Hypotheses, verdict rules and thresholds written down before data collection; any later change is a numbered, dated amendment. |
 | **NO_LEAK_OBSERVED** | Pre-registered verdict: zero exact pattern matches with controls passing, scoped to the tested hardware/driver. "Weak evidence" when the probe was fixed-size. |
 | **INCONCLUSIVE** | Pre-registered verdict when a configuration could not produce valid trials (here: 300 s timeouts). |
-| **MPS (Multi-Process Service)** | NVIDIA service that lets processes share one GPU context concurrently. Our MPS study was withdrawn at 5 of 30 trials. |
+| **MPS (Multi-Process Service)** | NVIDIA service that lets processes run on one GPU concurrently through a shared server; from Volta onwards each client keeps its own address space. Our rerun: 90 trials, 0 matches (sequential clients). |
 | **MCP (Model Context Protocol)** | A protocol that lets AI agents call external tools. |
 | **Prompt injection (indirect)** | Instructions hidden in content the agent reads (for example a tool result) that make it act against the user. |
 | **Confused deputy** | A trusted component (the agent) tricked into misusing its own legitimate permissions. |
@@ -137,7 +137,7 @@ A: Repeat the matrix across driver versions and GPUs (A10G, L4, H100 with and wi
 - Cross-process exact matches: **0**. Guaranteed-overlap pooled n = 90: **≤ 3.3%** (Wilson [0, 0.040]).
 - Intra-process control: LR = 1.000 (16,777,216 blocks per 1 GiB trial).
 - Task 4A (PyTorch caching allocator): 150/150 reuse trials LR = 1.000; 30/30 larger-request trials LR = 0.
-- MPS: withdrawn at 5 trials (0 matches).
+- MPS (Nov 2026, driver 595.112.07): 90/90 valid, 0 matches; 0/60 full-coverage (≤ 5.0%). Clients ran one after another. The October attempt (5 trials) was withdrawn.
 - Nov 2026 rerun (driver 595.112.07): `size_85pct_vram` (12.29 GiB) and `alloc_fragmented`, 30/30 valid each, 0 matches.
 
 ### In-process serving loop (RTX 2050, Qwen2.5-0.5B)

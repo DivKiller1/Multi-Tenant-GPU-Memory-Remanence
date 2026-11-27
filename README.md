@@ -17,7 +17,7 @@ The project began by assuming that GPU memory leaks between Kubernetes tenants w
 
 | Boundary | Result | Evidence |
 |---|---|---|
-| **Between processes** (pod / container / process teardown) | **Holds.** 0 bytes recovered in 420 valid cross-process trials on a Tesla T4 (driver 595.91.07). In the 90 trials where the probe was guaranteed to overlap the freed memory, the 95% upper bound on the leak rate is **≤ 3.3%** (Rule of Three). | `experiments/t4-remanence/` |
+| **Between processes** (pod / container / process teardown) | **Holds.** 0 bytes recovered in 420 valid cross-process trials on a Tesla T4 (driver 595.91.07). In the 90 trials where the probe was guaranteed to overlap the freed memory, the 95% upper bound on the leak rate is **≤ 3.3%** (Rule of Three). With both processes running through **CUDA MPS** (driver 595.112.07): 0 matches in 90 trials (≤ 5.0% over the 60 full-coverage ones; clients ran one after another). | `experiments/t4-remanence/` |
 | **Inside one process** (several tenants served by one PyTorch / inference-engine process) | **Breaks at the allocator.** PyTorch's caching allocator hands freed buffers to the next request unscrubbed: **100% of the previous tenant's pattern recovered** (LR = 1.000) for same-size, smaller-size and LIFO-ordered reuse; 0% when the new request is larger (fresh, zeroed pages). | 180 trials, Task 4A |
 | **Inside an LLM serving loop** (Qwen2.5-0.5B, one process, two tenants) | **Leaks to co-resident code.** A plugin reading an uninitialised buffer recovered the previous tenant's prompt as text in **30/30** trials, also after `torch.cuda.empty_cache()`. Normal generation for the next tenant was unaffected (90/90 bit-identical). **TenantIsolation** (scrub freed memory on each tenant switch) cut leaks to **0/30** at ~1.4 ms per request. | `experiments/inprocess_isolation/` |
 | **Alternative fix: per-tenant memory pools** | **Also 0 leaks** in every test, no per-request zeroing; costs memory instead (+26 MiB per active tenant vs flat 6 MiB with scrubbing). | `tenant_pools.py` |
@@ -42,7 +42,7 @@ The gateway (`gateway/`) checks every tool call against an identity and privileg
 | Intra-process control `same_process_reuse` | LR = 1.000 (16,777,216 blocks per trial, 30/30) | matrix log |
 | PyTorch allocator multi-tenancy (Task 4A) | 150/150 reuse trials LR = 1.000; 30/30 larger-request trials LR = 0.000 | `results/raw/task4_allocator_20261006T151854Z.jsonl` |
 | `size_85pct_vram`, `alloc_fragmented` | Oct: 60 timeouts. After the generator fix, Nov rerun (driver 595.112.07): 30/30 valid each, 0 matches (weak evidence; reported separately) | Amendment 003 §1, §4 |
-| CUDA MPS study | Withdrawn (5 of 30 trials completed, 0 matches) | Amendment 003 §2 |
+| CUDA MPS study (Nov 2026, driver 595.112.07) | 90/90 valid, 0 matches; full-coverage probe 0/60 (≤ 5.0%, Wilson 95% CI [0.000, 0.060]); sequential clients. The 5-trial October attempt was withdrawn | Amendment 004 |
 | Spot checks, other GPUs | A100 PCIe-40GB (2 runs), RTX 4090 (1 run), RTX 2050 local pilot: LR = 0 (single runs, not n = 30 studies) | `archive/PROGRESS_TRACKER.md` |
 | Gateway, AgentDojo label-blind | ROC-AUC 0.515 (injection present), 0.676 (injection succeeded); FPR 55.7% | `external_validation/results/label_blind_agentdojo.json` |
 | Gateway, vLLM real workload (timing CDDI) | FPR 1.53%; sweep-probe TPR 42.5% (5 q) / 77.5% (10 q); burst & oracle 0% | `experiments/real_workload/` |
@@ -105,9 +105,9 @@ python external_validation/run_label_blind_agentdojo.py --runs-dir <agentdojo>/r
 
 ## 5. Open Work
 
-1. CUDA MPS: processes sharing one GPU context, between the two measured boundaries.
-3. Package TenantIsolation and the vLLM hook as an installable library.
-4. Repeat the in-process tests with a larger model on a datacenter GPU.
+1. Package TenantIsolation and the vLLM hook as an installable library.
+2. Repeat the in-process tests with a larger model on a datacenter GPU.
+3. CUDA MPS with victim and attacker alive at the same time (the completed study ran them one after another).
 
 ---
 

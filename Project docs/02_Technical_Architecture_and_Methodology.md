@@ -67,10 +67,11 @@ One process with PyTorch's caching allocator **on**. Tenant A allocates, writes 
 | Two A blocks, two B requests | LIFO reuse; both B blocks contain A data; LR = 1.000 |
 
 ### 2.5 Withdrawn or descoped
-* **CUDA MPS study:** stopped at 5 of 30 trials (0 matches) when the instance was terminated. Withdrawn; no verdict.
+* **CUDA MPS, October attempt:** stopped at 5 of 30 trials (0 matches) when the instance was terminated. Withdrawn; replaced by the November rerun (§2.7).
 * **Task 4B** was later run in a HuggingFace serving loop and in vLLM (see §2.6). `vllm_canary/run_canary.py` tests a *cross-process* scenario, not two tenants in one engine.
 
 ### 2.7 Follow-up results (2026-11-27)
+* **CUDA MPS** (`run_mps_trials.py`, AWS T4, driver 595.112.07): victim and probe both ran as MPS clients, one after the other. 90/90 valid trials, 0 matches and only zero bytes read; 0/60 with a full-coverage probe (≤ 5.0%, Wilson [0, 0.060]). From Volta onwards MPS clients have separate GPU address spaces; concurrent clients were not tested (Amendment 004).
 * **Per-tenant memory pools** (`tenant_pools.py`, harness `--defense pools`): one `torch.cuda.MemPool` per tenant. 0/30 leaks in every test, including pool eviction; outputs unchanged in 240/240 trials. Memory held grows +26 MiB per active tenant (6 tenants: 156 MiB) against a flat 6 MiB with scrubbing; request time 1,446 ± 30 vs 1,383 ± 29 ms. Pools are scrubbed before release, because released memory can be handed back at the same addresses.
 * **vLLM paged KV cache** (`vllm_tenant_leak.py`, AWS T4, vLLM 0.6.3): reading the KV-cache tensors directly, tenant A's blocks were 100% intact after its request and 32% intact after tenant B's request, in 30/30 trials. Zeroing freed blocks: 0/30; 19.7 ms for the whole 4.6 GB region; throughput 1,602 vs 1,620 tokens/s (−1.1%, within noise). Under concurrent batching (`vllm_blockscrub.py`), 58% of a finished tenant's KV values remained one step later and 42% after 10 steps; a hook in the block manager (record freed blocks, zero them before the next forward pass) cut this to the 0.5% noise floor, with other tenants' outputs identical in 30/30 trials and no measurable throughput cost.
 * **vLLM prefix-cache timing channel** (`vllm_prefix_timing.py`, AWS T4): with prefix caching on, an attacker timing 10 candidates (another tenant's ~530-token document plus 9 decoys) picked the true one in 30/30 trials (cache hit 20.6 ms vs 30.2 ms). A per-tenant salt in the block hash: 5/30 (chance level), while the tenant's own repeats still hit the cache (21.0 ms).

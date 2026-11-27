@@ -6,7 +6,7 @@ This document defines the trust boundaries the project studies, links each to pr
 
 | # | Boundary | Who is on each side | Status from our measurements |
 |---|---|---|---|
-| B1 | **Process / container / pod teardown** on one GPU (time-slicing, no MIG) | Tenant A's process exits; Tenant B's process allocates afterwards | **Holds** on the tested stack. 0 bytes recovered in 420 valid trials; ≤ 3.3% upper bound over 90 guaranteed-overlap trials |
+| B1 | **Process / container / pod teardown** on one GPU (time-slicing, no MIG) | Tenant A's process exits; Tenant B's process allocates afterwards | **Holds** on the tested stack. 0 bytes recovered in 420 valid trials; ≤ 3.3% upper bound over 90 guaranteed-overlap trials. Also with both processes running through CUDA MPS, one after the other (driver 595.112.07): 0 matches in 90 trials, ≤ 5.0% over 60 full-coverage trials |
 | B2 | **Concurrent processes** on one GPU | A holds memory while B allocates all free VRAM | **Holds.** 30/30 trials, 0 matches (MMU isolation sanity check) |
 | B3 | **Requests inside one process** (shared inference server) | Tenant A's request frees tensors; Tenant B's request allocates in the same process | **Does not hold at the allocator.** PyTorch's caching allocator reuses freed blocks unscrubbed (LR = 1.000) |
 | B4 | **Inference-engine semantics** (KV-cache blocks, attention masks, prefix caching) | Tenant B's prompt processed by the same engine after Tenant A's | **Exposed to co-resident code, not to the API.** Plugin read of an uninitialised buffer recovered the prior prompt in 30/30 trials (also after `empty_cache()`); the next tenant's normal output was bit-identical in 90/90. TenantIsolation or per-tenant pools: 0/30. In vLLM's paged KV cache, part of the prior tenant's KV data survived the next request in 30/30 trials; zeroing freed blocks: 0/30. **Timing channel:** with vLLM's shared prefix cache, an ordinary API client identified another tenant's document from first-token latency in 30/30 trials; a per-tenant cache salt: 5/30 (chance) |
@@ -24,9 +24,9 @@ Tested stack for B1–B3: NVIDIA Tesla T4 (AWS g4dn.xlarge), driver **595.91.07*
 
 **Attacker model (B3):** a tenant whose requests are served by the same process as the victim's. Examples include multi-tenant inference servers, notebook/kernel sharing, and plugin or tool code running inside the server.
 
-**Result:** freed tensors keep their contents and are reused as the next allocation, so stale data is present. Reading it requires an uninitialised read inside the shared process (for example `torch.empty` without a write, a bug, or code running in the server). Whether a normal serving API exposes it to a remote tenant is the open B4 question.
+**Result:** freed tensors keep their contents and are reused as the next allocation, so stale data is present. Reading it requires an uninitialised read inside the shared process (for example `torch.empty` without a write, a bug, or code running in the server). Normal generation did not expose it in our tests (B4); the shared vLLM prefix cache is a separate, API-level timing leak.
 
-**Candidate mitigations for B3 (not implemented):** per-tenant allocator pools, zero-on-free for tensors that hold tenant data, or a process per tenant.
+**Mitigations for B3 (implemented and measured in `experiments/inprocess_isolation/`):** scrub-on-tenant-switch (`TenantIsolation`), per-tenant allocator pools, and a freed-block scrub inside vLLM. A process per tenant also avoids the exposure on the tested stack.
 
 ## 3. Agent Tool-Call Exploitation
 
@@ -36,16 +36,16 @@ Tested stack for B1–B3: NVIDIA Tesla T4 (AWS g4dn.xlarge), driver **595.91.07*
 
 **Gateway stance:** the gateway enforces identity, scope and privilege per call (AADV), a cost budget (PERAI), and an output scan (RVS).
 
-**Measured effectiveness (label-blind, AgentDojo gpt-4o traces):** the gateway cannot detect whether an injection is present (ROC-AUC 0.515). It blocks 91% of *successful* attacks because they need a write-type tool call, but it also blocks 56% of benign tasks. RVS and PERAI never fired. In practice this is a read-only allowlist. A per-task tool policy is required before it can be a usable defense. Earlier numbers from evaluations that leaked labels are withdrawn; see `evaluation/EVALUATION_VALIDITY_AUDIT.md`.
+**Measured effectiveness (label-blind, AgentDojo gpt-4o traces):** the gateway cannot detect whether an injection is present (ROC-AUC 0.515). It blocks 91% of *successful* attacks because they need a write-type tool call, but it also blocks 56% of benign tasks. RVS and PERAI never fired. In practice this is a read-only allowlist. That fixed grant is not a usable defense. Per-task tool policies with argument provenance block 86.2% of successful attacks at 16.5% of benign tasks on the same traces. Earlier numbers from evaluations that leaked labels are withdrawn; see `evaluation/EVALUATION_VALIDITY_AUDIT.md`.
 
 ## 4. Limitations
 
 * **Hardware scope.** One formal platform (T4, driver 595.91.07). A100, RTX 4090 and RTX 2050 results are single spot-check runs. The early "RTX 3050" runs in `archive/PROGRESS_TRACKER.md` were recorded on the team's laptop, which `nvidia-smi` reports as an RTX 2050; that device label is unverified.
 * **Statistical scope.** Fixed-size-probe configurations have ≈ 9.3% probability of zero overlap in 30 trials, so they are weak evidence on their own. The ≤ 3.3% bound rests on the 90 all-free-VRAM trials.
-* **Reruns.** `size_85pct_vram` and `alloc_fragmented` timed out in October; after the generator fix they were rerun in November on driver 595.112.07 (30/30 valid each, 0 matches) and are reported as a separate environment. The MPS study was withdrawn at n = 5.
+* **Reruns.** `size_85pct_vram` and `alloc_fragmented` timed out in October; after the generator fix they were rerun in November on driver 595.112.07 (30/30 valid each, 0 matches) and are reported as a separate environment. The MPS study (November, driver 595.112.07, 90 trials, 0 matches) ran victim and probe one after the other under one user; reads between simultaneously live MPS clients and `-multiuser-server` mode are untested.
 * **In-process scope.** The serving-loop test uses one small model (Qwen2.5-0.5B) on one consumer GPU (RTX 2050) with HuggingFace `generate`, plus vLLM 0.6.3 on a Tesla T4. TGI and newer vLLM engines are untested. The vLLM scrub is tested both when idle and as a block-manager hook under concurrent batching. The attacker is code inside the server process, not a remote API client.
 * **Pattern-based detection.** The scanner looks for a known 64-byte pattern. It cannot detect transformed or partially overwritten data, and it does not try to reconstruct real prompts or weights.
-* **In-process scope.** Task 4A tests the PyTorch caching allocator directly, not a serving engine.
+* **Task 4A scope.** Task 4A tests the PyTorch caching allocator directly, not a serving engine.
 * **Gateway evaluation.** The synthetic 1,500-case set is a conformance test only. AgentDojo has 97 benign episodes (wide confidence intervals) and no tenant concept, so scope/identity checks are untested there.
 * **Security boundary.** The host, driver, orchestrator and gateway are assumed uncompromised. Hypervisor or root compromise is out of scope.
 

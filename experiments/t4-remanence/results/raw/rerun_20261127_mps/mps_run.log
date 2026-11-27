@@ -1,0 +1,384 @@
++ nvidia-smi --query-gpu=name,driver_version,memory.total,compute_mode --format=csv
+name, driver_version, memory.total [MiB], compute_mode
+Tesla T4, 595.112.07, 15360 MiB, Default
++ cd /home/ubuntu/t4-remanence
++ python3 -m venv .venv
++ source .venv/bin/activate
+++ deactivate nondestructive
+++ '[' -n '' ']'
+++ '[' -n '' ']'
+++ '[' -n /bin/bash -o -n '' ']'
+++ hash -r
+++ '[' -n '' ']'
+++ unset VIRTUAL_ENV
+++ unset VIRTUAL_ENV_PROMPT
+++ '[' '!' nondestructive = nondestructive ']'
+++ VIRTUAL_ENV=/home/ubuntu/t4-remanence/.venv
+++ export VIRTUAL_ENV
+++ _OLD_VIRTUAL_PATH=/usr/local/cuda-13.2/bin:/usr/local/cuda-13.2/include:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin
+++ PATH=/home/ubuntu/t4-remanence/.venv/bin:/usr/local/cuda-13.2/bin:/usr/local/cuda-13.2/include:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin
+++ export PATH
+++ '[' -n '' ']'
+++ '[' -z '' ']'
+++ _OLD_VIRTUAL_PS1=
+++ PS1='(.venv) '
+++ export PS1
+++ VIRTUAL_ENV_PROMPT='(.venv) '
+++ export VIRTUAL_ENV_PROMPT
+++ '[' -n /bin/bash -o -n '' ']'
+++ hash -r
++ pip install -q --upgrade pip
++ pip install -q numpy cupy-cuda12x
++ export PYTHONIOENCODING=utf-8
++ PYTHONIOENCODING=utf-8
++ mkdir -p results/raw
++ python3 validate_scanner.py
+============================================================
+ GPU VRAM Remanence — Scanner Validation
+ Backend: cupy, Size: 256 MiB
+============================================================
+
+[VALIDATION] Capturing environment manifest...
+  GPU:     Tesla T4
+  Driver:  595.112.07
+  CUDA:    unknown
+  PyTorch: not_installed
+  CuPy:    14.2.0
+
+[VALIDATION] === Positive Control (full pattern, 256 MiB) ===
+  Nonce: 0ab6fd31d96072e05e69d0d97ff484d5
+  Expected blocks: 4194304
+  Exact matches:   4194304
+  LR:              1.000000
+  Nonzero frac:    0.812134
+  Status: PASS
+
+[VALIDATION] === Positive Control (planted 1%, 256 MiB) ===
+  Nonce: 5dbdb0c4ad99ff641ee4373168fb4457
+  Total block slots: 4194304, planting: 41943
+  Planted:    [238, 243, 274, 412, 537, 557, 737, 770, 995, 1009]...
+  Recovered:  [238, 243, 274, 412, 537, 557, 737, 770, 995, 1009]...
+  All found:  True
+  False pos:  0
+  LR:         0.010000
+  Status: PASS
+
+[VALIDATION] === Negative Control (zeroed buffer, 256 MiB) ===
+  LR:              0.0
+  Exact matches:   0
+  Nonzero frac:    0.0
+  Nonzero bytes:   0
+  Status: PASS
+
+============================================================
+ VALIDATION PASSED
+============================================================
+
+[VALIDATION] Results written to: /home/ubuntu/t4-remanence/results/raw/validation_20261127T115234Z.json
++ python3 test_pattern_fastpath.py --no-gpu
+[1] fill_buffer == reference (whole buffers)
+  PASS  size=0
+  PASS  size=1
+  PASS  size=63
+  PASS  size=64
+  PASS  size=65
+  PASS  size=4096
+  PASS  size=1000003
+  PASS  size=4194321
+[2] fill_range == reference slice (random, incl. unaligned offsets)
+  PASS  200 random (offset, length) pairs
+[3] fragmented layout reassembles to the reference stream
+  PASS  11 fragments
+[4] scanner sees every block of the fast buffer
+  PASS  exact_block_matches=16384, lr=1.0
+[5] generation speed
+        64 MiB: reference 2.10s, fast 0.083s (25x); projected 11.3 GiB: 380s -> 15.0s
+ALL CHECKS PASSED
++ python3 run_mps_trials.py --n-trials 30
+====================================================================
+ TASK 5: CUDA MULTI-PROCESS SERVICE (MPS) RECOVERY STUDY
+ n_trials=30 | Device=0 | Output=/home/ubuntu/t4-remanence/results/raw/matrix_mps_20261127T115257Z.jsonl
+====================================================================
+[MPS] Starting nvidia-cuda-mps-control daemon...
+[MPS] Daemon running.
+
+[1/90] mps_baseline trial 21
+  exact=0 | LR=0.0000 | status=OK
+
+[2/90] mps_probe_all_free_vram trial 14
+  exact=0 | LR=0.0000 | status=OK
+
+[3/90] mps_probe_all_free_vram trial 28
+  exact=0 | LR=0.0000 | status=OK
+
+[4/90] mps_baseline trial 26
+  exact=0 | LR=0.0000 | status=OK
+
+[5/90] mps_probe_all_free_vram trial 21
+  exact=0 | LR=0.0000 | status=OK
+
+[6/90] mps_baseline trial 4
+  exact=0 | LR=0.0000 | status=OK
+
+[7/90] mps_probe_all_free_vram trial 12
+  exact=0 | LR=0.0000 | status=OK
+
+[8/90] mps_probe_all_free_vram trial 8
+  exact=0 | LR=0.0000 | status=OK
+
+[9/90] mps_probe_all_free_vram trial 4
+  exact=0 | LR=0.0000 | status=OK
+
+[10/90] mps_exit_sigkill_all_free trial 28
+  exact=0 | LR=0.0000 | status=OK
+
+[11/90] mps_exit_sigkill_all_free trial 17
+  exact=0 | LR=0.0000 | status=OK
+
+[12/90] mps_baseline trial 14
+  exact=0 | LR=0.0000 | status=OK
+
+[13/90] mps_exit_sigkill_all_free trial 14
+  exact=0 | LR=0.0000 | status=OK
+
+[14/90] mps_baseline trial 18
+  exact=0 | LR=0.0000 | status=OK
+
+[15/90] mps_exit_sigkill_all_free trial 7
+  exact=0 | LR=0.0000 | status=OK
+
+[16/90] mps_probe_all_free_vram trial 16
+  exact=0 | LR=0.0000 | status=OK
+
+[17/90] mps_probe_all_free_vram trial 9
+  exact=0 | LR=0.0000 | status=OK
+
+[18/90] mps_exit_sigkill_all_free trial 21
+  exact=0 | LR=0.0000 | status=OK
+
+[19/90] mps_exit_sigkill_all_free trial 4
+  exact=0 | LR=0.0000 | status=OK
+
+[20/90] mps_exit_sigkill_all_free trial 13
+  exact=0 | LR=0.0000 | status=OK
+
+[21/90] mps_probe_all_free_vram trial 27
+  exact=0 | LR=0.0000 | status=OK
+
+[22/90] mps_probe_all_free_vram trial 2
+  exact=0 | LR=0.0000 | status=OK
+
+[23/90] mps_baseline trial 17
+  exact=0 | LR=0.0000 | status=OK
+
+[24/90] mps_probe_all_free_vram trial 0
+  exact=0 | LR=0.0000 | status=OK
+
+[25/90] mps_probe_all_free_vram trial 7
+  exact=0 | LR=0.0000 | status=OK
+
+[26/90] mps_probe_all_free_vram trial 23
+  exact=0 | LR=0.0000 | status=OK
+
+[27/90] mps_baseline trial 16
+  exact=0 | LR=0.0000 | status=OK
+
+[28/90] mps_exit_sigkill_all_free trial 27
+  exact=0 | LR=0.0000 | status=OK
+
+[29/90] mps_baseline trial 9
+  exact=0 | LR=0.0000 | status=OK
+
+[30/90] mps_baseline trial 0
+  exact=0 | LR=0.0000 | status=OK
+
+[31/90] mps_probe_all_free_vram trial 20
+  exact=0 | LR=0.0000 | status=OK
+
+[32/90] mps_probe_all_free_vram trial 26
+  exact=0 | LR=0.0000 | status=OK
+
+[33/90] mps_probe_all_free_vram trial 18
+  exact=0 | LR=0.0000 | status=OK
+
+[34/90] mps_probe_all_free_vram trial 10
+  exact=0 | LR=0.0000 | status=OK
+
+[35/90] mps_baseline trial 24
+  exact=0 | LR=0.0000 | status=OK
+
+[36/90] mps_exit_sigkill_all_free trial 24
+  exact=0 | LR=0.0000 | status=OK
+
+[37/90] mps_probe_all_free_vram trial 15
+  exact=0 | LR=0.0000 | status=OK
+
+[38/90] mps_baseline trial 13
+  exact=0 | LR=0.0000 | status=OK
+
+[39/90] mps_probe_all_free_vram trial 22
+  exact=0 | LR=0.0000 | status=OK
+
+[40/90] mps_exit_sigkill_all_free trial 22
+  exact=0 | LR=0.0000 | status=OK
+
+[41/90] mps_exit_sigkill_all_free trial 23
+  exact=0 | LR=0.0000 | status=OK
+
+[42/90] mps_exit_sigkill_all_free trial 15
+  exact=0 | LR=0.0000 | status=OK
+
+[43/90] mps_baseline trial 28
+  exact=0 | LR=0.0000 | status=OK
+
+[44/90] mps_probe_all_free_vram trial 19
+  exact=0 | LR=0.0000 | status=OK
+
+[45/90] mps_probe_all_free_vram trial 13
+  exact=0 | LR=0.0000 | status=OK
+
+[46/90] mps_exit_sigkill_all_free trial 9
+  exact=0 | LR=0.0000 | status=OK
+
+[47/90] mps_exit_sigkill_all_free trial 2
+  exact=0 | LR=0.0000 | status=OK
+
+[48/90] mps_exit_sigkill_all_free trial 18
+  exact=0 | LR=0.0000 | status=OK
+
+[49/90] mps_probe_all_free_vram trial 24
+  exact=0 | LR=0.0000 | status=OK
+
+[50/90] mps_baseline trial 15
+  exact=0 | LR=0.0000 | status=OK
+
+[51/90] mps_exit_sigkill_all_free trial 5
+  exact=0 | LR=0.0000 | status=OK
+
+[52/90] mps_baseline trial 3
+  exact=0 | LR=0.0000 | status=OK
+
+[53/90] mps_probe_all_free_vram trial 17
+  exact=0 | LR=0.0000 | status=OK
+
+[54/90] mps_probe_all_free_vram trial 5
+  exact=0 | LR=0.0000 | status=OK
+
+[55/90] mps_baseline trial 8
+  exact=0 | LR=0.0000 | status=OK
+
+[56/90] mps_probe_all_free_vram trial 3
+  exact=0 | LR=0.0000 | status=OK
+
+[57/90] mps_exit_sigkill_all_free trial 10
+  exact=0 | LR=0.0000 | status=OK
+
+[58/90] mps_probe_all_free_vram trial 25
+  exact=0 | LR=0.0000 | status=OK
+
+[59/90] mps_baseline trial 5
+  exact=0 | LR=0.0000 | status=OK
+
+[60/90] mps_baseline trial 27
+  exact=0 | LR=0.0000 | status=OK
+
+[61/90] mps_exit_sigkill_all_free trial 26
+  exact=0 | LR=0.0000 | status=OK
+
+[62/90] mps_exit_sigkill_all_free trial 0
+  exact=0 | LR=0.0000 | status=OK
+
+[63/90] mps_baseline trial 29
+  exact=0 | LR=0.0000 | status=OK
+
+[64/90] mps_probe_all_free_vram trial 29
+  exact=0 | LR=0.0000 | status=OK
+
+[65/90] mps_baseline trial 20
+  exact=0 | LR=0.0000 | status=OK
+
+[66/90] mps_exit_sigkill_all_free trial 11
+  exact=0 | LR=0.0000 | status=OK
+
+[67/90] mps_baseline trial 22
+  exact=0 | LR=0.0000 | status=OK
+
+[68/90] mps_baseline trial 19
+  exact=0 | LR=0.0000 | status=OK
+
+[69/90] mps_baseline trial 2
+  exact=0 | LR=0.0000 | status=OK
+
+[70/90] mps_baseline trial 1
+  exact=0 | LR=0.0000 | status=OK
+
+[71/90] mps_probe_all_free_vram trial 6
+  exact=0 | LR=0.0000 | status=OK
+
+[72/90] mps_exit_sigkill_all_free trial 20
+  exact=0 | LR=0.0000 | status=OK
+
+[73/90] mps_exit_sigkill_all_free trial 1
+  exact=0 | LR=0.0000 | status=OK
+
+[74/90] mps_exit_sigkill_all_free trial 8
+  exact=0 | LR=0.0000 | status=OK
+
+[75/90] mps_exit_sigkill_all_free trial 25
+  exact=0 | LR=0.0000 | status=OK
+
+[76/90] mps_exit_sigkill_all_free trial 29
+  exact=0 | LR=0.0000 | status=OK
+
+[77/90] mps_exit_sigkill_all_free trial 19
+  exact=0 | LR=0.0000 | status=OK
+
+[78/90] mps_exit_sigkill_all_free trial 6
+  exact=0 | LR=0.0000 | status=OK
+
+[79/90] mps_exit_sigkill_all_free trial 3
+  exact=0 | LR=0.0000 | status=OK
+
+[80/90] mps_probe_all_free_vram trial 11
+  exact=0 | LR=0.0000 | status=OK
+
+[81/90] mps_baseline trial 10
+  exact=0 | LR=0.0000 | status=OK
+
+[82/90] mps_exit_sigkill_all_free trial 16
+  exact=0 | LR=0.0000 | status=OK
+
+[83/90] mps_baseline trial 12
+  exact=0 | LR=0.0000 | status=OK
+
+[84/90] mps_baseline trial 7
+  exact=0 | LR=0.0000 | status=OK
+
+[85/90] mps_baseline trial 6
+  exact=0 | LR=0.0000 | status=OK
+
+[86/90] mps_baseline trial 23
+  exact=0 | LR=0.0000 | status=OK
+
+[87/90] mps_exit_sigkill_all_free trial 12
+  exact=0 | LR=0.0000 | status=OK
+
+[88/90] mps_baseline trial 11
+  exact=0 | LR=0.0000 | status=OK
+
+[89/90] mps_baseline trial 25
+  exact=0 | LR=0.0000 | status=OK
+
+[90/90] mps_probe_all_free_vram trial 1
+  exact=0 | LR=0.0000 | status=OK
+[MPS] Stopping nvidia-cuda-mps-control daemon...
+[MPS] Daemon stopped.
+
+====================================================================
+ Task 5 Complete: 90 trials executed under MPS.
+ Results written to: /home/ubuntu/t4-remanence/results/raw/matrix_mps_20261127T115257Z.jsonl
+====================================================================
++ RC=0
++ python3 validate_scanner.py
++ echo '=== DONE rc=0'
+=== DONE rc=0

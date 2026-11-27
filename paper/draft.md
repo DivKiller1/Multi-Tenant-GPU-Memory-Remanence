@@ -1,13 +1,13 @@
 # The Boundary Is the Process: GPU Memory Isolation in Multi-Tenant LLM Inference
 
-*Draft, 2026-11-27. Pranav R Nair, Divyanshu Gaur, Sarthak Kamboj, Raghav Sharma. Mentor: Dr. Bhavana Kaushik.*
+*Draft, 2026-11-28. Pranav R Nair, Divyanshu Gaur, Sarthak Kamboj, Raghav Sharma. Mentor: Dr. Bhavana Kaushik.*
 *`[cite]` marks a reference still to be added. Every number traces to a file listed in Appendix A.*
 
 ---
 
 ## Abstract
 
-GPUs without hardware partitioning are shared among AI-inference tenants either by time-slicing separate processes or by serving many tenants from one process. We ask where GPU memory isolation between tenants actually holds. In a pre-registered study on an NVIDIA Tesla T4, a victim process wrote a unique cryptographic pattern to GPU memory and a separate probe process searched freshly allocated memory for it. Across 420 valid cross-process trials (clean exit, SIGKILL, context leak, delays up to 60 s, allocations from 256 MiB to 4 GiB, two allocation back-ends) we recovered no data; over the 90 trials in which the probe covered all free memory, the leak probability is at most 3.3% (95% confidence). Inside one process the picture reverses. PyTorch's caching allocator returned 100% of one tenant's freed data to the next in 150 of 150 reuse trials, and in a real LLM serving loop (Qwen2.5-0.5B) co-resident code that read an uninitialised buffer recovered the previous tenant's prompt as plain text in 30 of 30 trials. Calling `torch.cuda.empty_cache()` did not help (30 of 30). Normal generation for the next tenant was unaffected. We present TenantIsolation, a drop-in layer that zeroes the allocator's free blocks at each tenant switch. It reduced recovery to 0 of 30 in every test, left model outputs bit-identical, and cost about 1.4 ms per request with no measurable change in throughput under a two-tenant load test. Per-tenant memory pools also stop the leak, but each active tenant then holds its own cache (+26 MiB per tenant in our setup). The same persistence appears in vLLM's paged KV cache on a Tesla T4: part of a tenant's KV data survived the next tenant's request in 30 of 30 trials, and zeroing freed blocks, including through a hook in vLLM's block manager under concurrent batching, removed it without measurable throughput cost or any change to other tenants' outputs. Finally, for an agent tool-call gateway, per-task tool policies planned from the user's request plus argument provenance block 86.2% of successful AgentDojo injection attacks while blocking 16.5% of benign tasks, against 91.3% / 55.7% for a fixed privilege grant.
+GPUs without hardware partitioning are shared among AI-inference tenants either by time-slicing separate processes or by serving many tenants from one process. We ask where GPU memory isolation between tenants actually holds. In a pre-registered study on an NVIDIA Tesla T4, a victim process wrote a unique cryptographic pattern to GPU memory and a separate probe process searched freshly allocated memory for it. Across 420 valid cross-process trials (clean exit, SIGKILL, context leak, delays up to 60 s, allocations from 256 MiB to 4 GiB, two allocation back-ends) we recovered no data; over the 90 trials in which the probe covered all free memory, the leak probability is at most 3.3% (95% confidence). A further 90 trials with both processes running through CUDA MPS also recovered nothing. Inside one process the picture reverses. PyTorch's caching allocator returned 100% of one tenant's freed data to the next in 150 of 150 reuse trials, and in a real LLM serving loop (Qwen2.5-0.5B) co-resident code that read an uninitialised buffer recovered the previous tenant's prompt as plain text in 30 of 30 trials. Calling `torch.cuda.empty_cache()` did not help (30 of 30). Normal generation for the next tenant was unaffected. We present TenantIsolation, a drop-in layer that zeroes the allocator's free blocks at each tenant switch. It reduced recovery to 0 of 30 in every test, left model outputs bit-identical, and cost about 1.4 ms per request with no measurable change in throughput under a two-tenant load test. Per-tenant memory pools also stop the leak, but each active tenant then holds its own cache (+26 MiB per tenant in our setup). The same persistence appears in vLLM's paged KV cache on a Tesla T4: part of a tenant's KV data survived the next tenant's request in 30 of 30 trials, and zeroing freed blocks, including through a hook in vLLM's block manager under concurrent batching, removed it without measurable throughput cost or any change to other tenants' outputs. Finally, for an agent tool-call gateway, per-task tool policies planned from the user's request plus argument provenance block 86.2% of successful AgentDojo injection attacks while blocking 16.5% of benign tasks, against 91.3% / 55.7% for a fixed privilege grant.
 
 ---
 
@@ -32,10 +32,10 @@ This project began with the assumption that GPU memory leaks between Kubernetes 
 | **B1** Process teardown (time-slicing) | Unprivileged co-tenant that runs CUDA code on the same GPU after the victim exits | Holds (§4) |
 | **B2** Concurrent processes | Co-tenant allocating all free memory while the victim is alive | Holds (§4) |
 | **B3** Requests in one process | Code inside the serving process: a plugin, tool, custom op, or a bug that reads uninitialised memory | Breaks (§5); fixed (§6) |
-| **B4** Inference-engine API | Remote client sending normal requests | No exposure observed in a HuggingFace loop (§5); vLLM untested |
+| **B4** Inference-engine API | Remote client sending normal requests | No exposure observed through generated output in a HuggingFace loop (§5.2); a shared vLLM prefix cache reveals prompt presence through timing (§5.4) |
 | **B5** Agent ↔ tool | Text the agent reads carries injected instructions | §7 |
 
-Out of scope: host or driver compromise, side channels (cache timing, MIG L2 interference [cite]), Rowhammer-class attacks [cite GPUHammer], and confidential-computing deployments.
+Out of scope: host or driver compromise, hardware side channels (cache timing, MIG L2 interference [cite]), Rowhammer-class attacks [cite GPUHammer], and confidential-computing deployments.
 
 ---
 
@@ -45,7 +45,7 @@ Out of scope: host or driver compromise, side channels (cache timing, MIG L2 int
 
 **Scanner and controls.** The scanner counts exact 64-byte blocks at any alignment, 8-byte nonce fragments, non-zero bytes and per-page entropy. Lexical Recovery (LR) is matched bytes over scanned bytes. Before and after each run, a validation script confirmed 100% recovery of a pattern buffer, recovery of a 1% planted pattern, and zero false positives on a zeroed buffer.
 
-**Pre-registration.** Hypotheses, verdict rules and thresholds were fixed before data collection (2026-10-03). Later changes were recorded as dated, numbered amendments: overlap-aware verdicts (Amendment 002), a byte-identical pattern-generator fix and an MPS withdrawal (Amendment 003), and separate pre-registered criteria for the in-process fix (§6).
+**Pre-registration.** Hypotheses, verdict rules and thresholds were fixed before data collection (2026-10-03). Later changes were recorded as dated, numbered amendments: overlap-aware verdicts (Amendment 002), a byte-identical pattern-generator fix and an MPS withdrawal (Amendment 003), the later MPS rerun (Amendment 004, written after its data was collected), and separate pre-registered criteria for the in-process fix (§6).
 
 **Overlap.** A fixed-size probe overlaps the victim's freed pages only by chance. On ~13.3 GiB of free memory a 1 GiB probe overlaps with probability ≈ 7.5%, so 30 trials with no detection still leave ≈ 9.3% probability that the probe never looked in the right place. We therefore label fixed-size configurations as weak evidence, and derive the leak bound only from probes that allocate all free memory.
 
@@ -63,6 +63,16 @@ Out of scope: host or driver compromise, side channels (cache timing, MIG L2 int
 | **Same-process reuse (positive control)** | Same size | 30 | **30** (LR = 1.000) |
 
 Over the 90 guaranteed-overlap trials, 0 detections bound the leak probability at ≤ 3/90 = **3.3%** (Rule of Three; Wilson 95% CI [0, 0.040]). Two configurations, 85% of free VRAM and fragmented allocation, timed out in October because of a slow pattern generator. After a byte-identical, vectorised replacement (verified by an equivalence test), we reran both in November on driver 595.112.07: 30 of 30 valid trials each, 0 matches, reported as a separate environment. Single spot checks on an A100, an RTX 4090 and an RTX 2050 agreed.
+
+**CUDA MPS.** MPS lets processes run on one GPU concurrently through a shared server; from Volta onwards each client keeps its own GPU address space [cite NVIDIA MPS documentation]. We ran 90 further trials with victim and probe both as MPS clients (driver 595.112.07, November 2026; a separate environment, not pooled).
+
+| Probe | Victim exit | Valid trials | Trials with a match |
+|---|---|---|---|
+| Same size as victim (1 GiB) | Clean | 30 | 0 |
+| All free memory (14.37 GiB) | Clean | 30 | 0 |
+| All free memory (14.37 GiB) | SIGKILL | 30 | 0 |
+
+Every byte the probe read was zero. The server log shows all 180 victim and probe processes as clients of a single MPS server process. The full-memory probe scanned 98.9% of the memory free before the victim started, so at least 84% of the victim's 1 GiB lay inside it even in the worst case; 0 detections in 60 such trials bound the leak probability at ≤ 3/60 = **5.0%** (Wilson 95% CI [0, 0.060]). Victim and probe ran one after the other under one user. We did not test two clients alive at once, memory freed by a client that stays alive, multi-user server mode, or a positive control routed through the MPS server.
 
 **Interpretation.** On this stack the driver returns zeroed pages to a new process. A scrubbing admission controller for pod teardown, our original plan, would mitigate nothing measurable here.
 
@@ -210,8 +220,9 @@ Label-permutation checks gave AUC 0.53–0.54 for all three. The strict policy k
 ## 8. Limitations
 
 * **One formal cross-process platform** (T4, two driver patch levels); other GPUs are single spot checks. Results do not extend to other vendors, vGPU/SR-IOV or MIG.
+* **MPS clients ran sequentially**; concurrent MPS clients are untested.
 * **Pattern-based detection** cannot see transformed or partially overwritten data.
-* **In-process tests use one small model** (Qwen2.5-0.5B) on a consumer GPU (HuggingFace `generate`) and a T4 (vLLM 0.6.3). TGI and newer vLLM engines (V1, prefix caching on) are untested.
+* **In-process tests use one small model** (Qwen2.5-0.5B) on a consumer GPU (HuggingFace `generate`) and a T4 (vLLM 0.6.3). TGI and newer vLLM engines (V1) are untested, and prefix caching was tested only for the timing channel.
 * **The B3 attacker** is code inside the server process, not a remote API client.
 * **The load test is small** (single GPU, 4 users); a larger GPU and higher concurrency could change the overhead.
 * **AgentDojo has 97 benign episodes**, so the gateway's confidence intervals are wide.
@@ -232,6 +243,7 @@ On the tested stack, GPU memory isolation between AI-inference tenants holds at 
 |---|---|
 | Cross-process matrix (Oct 2026) | `experiments/t4-remanence/results/raw/matrix_20261005T083343Z.jsonl` |
 | Reruns (Nov 2026) | `experiments/t4-remanence/results/raw/rerun_20261126_*/` |
+| CUDA MPS (Nov 2026) | `experiments/t4-remanence/results/raw/rerun_20261127_mps/` |
 | Allocator study | `experiments/t4-remanence/results/raw/task4_allocator_20261006T151854Z.jsonl` |
 | Serving-loop presence and plugin tests (all defenses) | `experiments/inprocess_isolation/results/{twotenant,plugin}_*.jsonl` |
 | Per-tenant pools: memory and latency | `experiments/inprocess_isolation/results/bench_pools_*.json` |

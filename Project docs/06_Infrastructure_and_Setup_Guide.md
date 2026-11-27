@@ -77,7 +77,7 @@ All results run directly on the EC2 host (no Kubernetes). Values come from the e
 - **OS / kernel:** Ubuntu 22.04 LTS, Linux `6.8.0-1066-aws`
 - **NVIDIA driver:** **`595.91.07`**; CUDA runtime 12.4
 - **Manifest:** `results/raw/env_20261005T083343Z.json`, hash `13bd80bb771e4758…`
-- **Runs:** cross-process matrix (510 trials), Task 4A allocator study (180), MPS attempt (5)
+- **Runs:** cross-process matrix (510 trials), Task 4A allocator study (180), MPS attempt (5); November MPS rerun (90 trials, driver 595.112.07)
 - **Status:** instance **terminated** after the runs; no running instances.
 
 ### 7.2 Pilot: Tesla T4, 2026-10-04 (superseded)

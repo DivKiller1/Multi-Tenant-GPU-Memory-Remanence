@@ -1,11 +1,11 @@
 """
 run_mps_trials.py — Task 5: Cross-Process Matrix with CUDA MPS Enabled
 
-Under MPS, client processes run inside one MPS server process, which is a single
-process from the driver's point of view. So memory a client frees may be handed
-to the next client by the MPS server without passing back through the driver's
-cross-process zeroing. This tests whether MPS behaves like separate processes
-(holds) or like one shared process (leaks).
+MPS lets several processes run on one GPU concurrently through a shared server
+process. From Volta onwards (the T4 is Turing) each MPS client keeps its own GPU
+address space (NVIDIA MPS documentation), so this tests whether memory freed by one
+client can be read by a later one when both go through the same MPS server.
+(Docstring corrected 2026-11-28, after the run; no code changed. See Amendment 004.)
 
 Configs (n >= 30 each): fixed-size probe, all-free-VRAM probe (guaranteed overlap),
 and SIGKILL + all-free probe. Restores the system state on exit.

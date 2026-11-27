@@ -355,7 +355,7 @@ This study investigated whether sensitive cryptographic data written to GPU VRAM
   3. **In-Process Allocator Multi-Tenancy (TASK 4 Part A):** 180 valid trials ($n = 30$ across 6 conditions in `task4_allocator_20261006T151854Z.jsonl`).
 * **What did NOT RUN / Inconclusive:**
   1. **`size_85pct_vram` & `alloc_fragmented` (60 trials):** Declared **INVALID / INCONCLUSIVE**. Both timed out (>300 seconds) on CPU-side SHA-256 pattern generation.
-  2. **CUDA MPS Matrix (TASK 5):** **INCONCLUSIVE / UNREPORTED**. Initiated and verified under `nvidia-cuda-mps-control -d`, but stopped after $n = 8$ valid trials before reaching the pre-registered $n = 30$ threshold.
+  2. **CUDA MPS Matrix (TASK 5):** the October attempt stopped at $n = 5$ and was withdrawn (Amendment 003). Rerun November 2026: 90/90 valid, 0 matches (Amendment 004; `results/raw/rerun_20261127_mps/`).
   3. **vLLM In-Process Canary (TASK 4 Part B):** **NOT RUN**. vLLM was not installed in the target Python 3.10 environment. Hooking KV-cache tensors was omitted to prevent ungrounded approximation.
   4. **Dynamic Persistence Mode Toggling:** **NOT RUN**. Persistence mode remained ON throughout all cloud trials.
 
@@ -459,7 +459,7 @@ PyTorch's caching allocator was evaluated across 180 trials ($n = 30$ per condit
 | 60 invalid timeout trials recorded | `results/raw/matrix_20261005T083343Z.jsonl` | 60 lines with `valid: false`, `invalid_reason: victim_exit_code_-1` |
 | Guaranteed overlap zero remanence ($n=90$) | `results/raw/matrix_20261005T083343Z.jsonl` | 30 trials each for `probe_all_free_vram`, `exit_sigkill_all_free`, `exit_no_destroy_all_free` |
 | PyTorch in-process stale state retention ($n=180$) | `results/raw/task4_allocator_20261006T151854Z.jsonl` | 150 trials with `lr: 1.0000`, 30 trials (`larger`) with `lr: 0.0000` |
-| CUDA MPS trial initiation | `results/raw/matrix_mps_20261006T163025Z.jsonl` | 8 trials executed under MPS before termination |
+| CUDA MPS: 90 trials, 0 matches (Nov 2026) | `results/raw/rerun_20261127_mps/matrix_mps_20261127T115257Z.jsonl` | Not computed by this script; see Amendment 004 |
 | Exact hardware & driver environment | `results/raw/env_20261005T083343Z.json` | `Tesla T4`, `driver_version: 595.91.07`, `cuda_driver_version: 12.4` |
 """
 
@@ -485,7 +485,7 @@ PyTorch's caching allocator was evaluated across 180 trials ($n = 30$ per condit
 | **TASK 3** | Pre-registered factor matrix ($n \\ge 30$) | **COMPLETED** | 510 total trials scheduled; 420 VALID cross-process trials; 30 VALID control trials; 60 invalid timeouts. |
 | **TASK 4A** | PyTorch allocator multi-tenant reuse | **COMPLETED** | 180 trials executed across 6 variants ($n = 30$ each). Evaluated same size, mismatch, and LIFO ordering. |
 | **TASK 4B** | vLLM in-process KV-cache canary | **NOT RUN** | vLLM not installed in host environment. Marked NOT RUN per Hard Rule 1 to prevent ungrounded approximation. |
-| **TASK 5** | CUDA Multi-Process Service (MPS) study | **INCONCLUSIVE** | Interrupted at $n = 8$ valid trials upon instance termination; did not reach pre-registered $n = 30$ threshold. |
+| **TASK 5** | CUDA Multi-Process Service (MPS) study | **NO_LEAK_OBSERVED (rerun)** | Nov 2026: 90/90 valid, 0 matches (Amendment 004). Not computed by this script. |
 | **TASK 6** | Comprehensive report rewrite | **COMPLETED** | Overlap-aware statistical verdicts, Wilson 95% CIs, Rule-of-Three bounds, threats to validity, and traceability matrix. |
 
 ---

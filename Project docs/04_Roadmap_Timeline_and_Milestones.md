@@ -78,6 +78,8 @@ Two-semester capstone: a measurement study of GPU memory isolation between AI-in
 | Oct–Nov | **Reframing to Option C** (isolation-boundary study) | Scrubber and CPSI cascade dropped |
 | Nov 26 | Amendment 003: pattern-generator fix (byte-identical, ~25× faster); MPS withdrawn; Task 4B descoped | Rerun of 2 configs pending |
 | Nov 26 | Gateway evaluation audit; label-blind AgentDojo re-run | Earlier headline metrics withdrawn; AUC 0.515 / 0.676 |
+| Nov 27 | In-process fixes, vLLM tests, per-task gateway policies, prefix-cache timing channel | See Doc 02 §2.7 |
+| Nov 27 | CUDA MPS rerun (driver 595.112.07, Amendment 004) | 90/90 valid, 0 matches |
 
 ## 8. Status of Success Criteria
 
@@ -88,14 +90,14 @@ Two-semester capstone: a measurement study of GPU memory isolation between AI-in
 - [x] **In-process mitigation** (`TenantIsolation`, scrub-on-switch) built and benchmarked: 0/30 leaks, ~1.4 ms per request, no measurable throughput loss.
 - [x] **Gateway implemented** and its policy rules verified (10/10 test cases).
 - [x] **Gateway evaluated label-blind on real agent traces:** negative result recorded (AgentDojo AUC 0.515).
-- [ ] **Per-task tool policy** for the gateway and re-evaluation. *Future work.*
+- [x] **Per-task tool policy** for the gateway and re-evaluation: with argument provenance, 86.2% of successful attacks blocked at 16.5% of benign tasks.
 - [x] **Gateway overhead measured:** 0.0860 ms mean, 0.4494 ms P99 (single client).
 - ~~Kubernetes scrubbing admission controller~~: *dropped*; no cross-process leak to mitigate on the tested stack.
-- ~~CUDA MPS study~~: *withdrawn* at n = 5.
+- [x] **CUDA MPS study:** 90/90 valid trials, 0 matches (sequential clients).
 
 ## 9. Remaining Milestones (in order)
 
 1. Paper draft (`paper/draft.md`) and a dry run of the live demo (`experiments/inprocess_isolation/demo.py`).
-2. Regenerate `REPORT.md` figures with `analyze.py`, including the November reruns (took ~3.5 h of T4 time per instance for the 85% config, not the 1–2 h first estimated).
-3. Extend the in-process test to vLLM and compare per-tenant memory pools.
+2. Extend `analyze.py` to cover the November reruns and MPS before regenerating figures (running it as it stands overwrites the hand-edited reports).
+3. Package `TenantIsolation` and the vLLM hook as a library.
 4. Final report and presentation built on Docs 01–07 and `THREAT_MODEL.md`.
