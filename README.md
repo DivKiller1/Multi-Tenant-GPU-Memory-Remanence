@@ -21,12 +21,12 @@ The project began by assuming that GPU memory leaks between Kubernetes tenants w
 | **Inside one process** (several tenants served by one PyTorch / inference-engine process) | **Breaks at the allocator.** PyTorch's caching allocator hands freed buffers to the next request unscrubbed: **100% of the previous tenant's pattern recovered** (LR = 1.000) for same-size, smaller-size and LIFO-ordered reuse; 0% when the new request is larger (fresh, zeroed pages). | 180 trials, Task 4A |
 | **Inside an LLM serving loop** (Qwen2.5-0.5B, one process, two tenants) | **Leaks to co-resident code.** A plugin reading an uninitialised buffer recovered the previous tenant's prompt as text in **30/30** trials, also after `torch.cuda.empty_cache()`. Normal generation for the next tenant was unaffected (90/90 bit-identical). **TenantIsolation** (scrub freed memory on each tenant switch) cut leaks to **0/30** at ~1.4 ms per request. | `experiments/inprocess_isolation/` |
 | **Alternative fix: per-tenant memory pools** | **Also 0 leaks** in every test, no per-request zeroing; costs memory instead (+26 MiB per active tenant vs flat 6 MiB with scrubbing). | `tenant_pools.py` |
-| **Inside vLLM's paged KV cache** (Tesla T4, vLLM 0.6.3) | **Persists across requests.** Part of the previous tenant's KV data survived the next tenant's request in **30/30** trials (32% of its blocks); zeroing freed blocks: **0/30**, ~1% throughput cost. | `experiments/inprocess_isolation/results/vllm_t4/` |
+| **Inside vLLM's paged KV cache** (Tesla T4, vLLM 0.6.3) | **Persists across requests.** Part of the previous tenant's KV data survived the next tenant's request in **30/30** trials (32% of its blocks); zeroing freed blocks: **0/30**, ~1% throughput cost. Under concurrent batching, ~58% of a finished tenant's KV values remained one step later; a hook in vLLM's block manager cut this to the 0.5% noise floor with no measurable throughput cost and identical outputs. | `experiments/inprocess_isolation/results/vllm_t4/` |
 
 The cross-process result is scoped to the tested driver, kernel and GPU. It is not a claim about all NVIDIA hardware, and certainly not about other vendors (see LeftoverLocals in [`THREAT_MODEL.md`](THREAT_MODEL.md)).
 
 ### Agent tool-call gateway (secondary contribution)
-The gateway (`gateway/`) checks every tool call against an identity and privilege policy (AADV/CDDI), a pre-execution cost model (PERAI) and an output scanner (RVS). An audit on 2026-11-26 ([`evaluation/EVALUATION_VALIDITY_AUDIT.md`](evaluation/EVALUATION_VALIDITY_AUDIT.md)) found **label leakage** behind several earlier headline numbers. The internal ROC-AUC 0.8741, AgentDojo ROC-AUC 1.0 / 100% recall, and "58 unique cross-plane preventions" are withdrawn. On a label-blind AgentDojo re-evaluation, the gateway cannot tell whether an injection is present (ROC-AUC 0.515). It flags 91% of *successful* attacks, but also 56% of benign tasks, because its only active signal is "the agent called a write-type tool". A redesign that plans a **per-task tool policy** from the user's request alone (rules committed before evaluation) keeps most of the protection while blocking far fewer benign tasks: in strict mode, 88.4% of successful attacks blocked against 34.0% of benign tasks (fixed grant: 91.3% / 55.7%).
+The gateway (`gateway/`) checks every tool call against an identity and privilege policy (AADV/CDDI), a pre-execution cost model (PERAI) and an output scanner (RVS). An audit on 2026-11-26 ([`evaluation/EVALUATION_VALIDITY_AUDIT.md`](evaluation/EVALUATION_VALIDITY_AUDIT.md)) found **label leakage** behind several earlier headline numbers. The internal ROC-AUC 0.8741, AgentDojo ROC-AUC 1.0 / 100% recall, and "58 unique cross-plane preventions" are withdrawn. On a label-blind AgentDojo re-evaluation, the gateway cannot tell whether an injection is present (ROC-AUC 0.515). It flags 91% of *successful* attacks, but also 56% of benign tasks, because its only active signal is "the agent called a write-type tool". A redesign that plans a **per-task tool policy** from the user's request alone (rules committed before evaluation) keeps most of the protection while blocking far fewer benign tasks: in strict mode, 88.4% of successful attacks blocked against 34.0% of benign tasks (fixed grant: 91.3% / 55.7%). Adding **argument provenance** (a recipient may come from earlier tool data with no injection-style text around it) reaches **86.2% / 16.5%**, meeting the target of ≥85% / ≤20%.
 
 ---
 
@@ -104,9 +104,10 @@ python external_validation/run_label_blind_agentdojo.py --runs-dir <agentdojo>/r
 
 ## 5. Open Work
 
-1. vLLM: hook the scrub into the block manager so freed blocks are zeroed under concurrent batching, not only when the engine is idle.
-2. Repeat the in-process tests with a larger model on a datacenter GPU.
-3. Gateway: track where each argument's value came from (provenance) to cut the remaining benign blocks of the strict per-task policy.
+1. CUDA MPS: processes sharing one GPU context, between the two measured boundaries.
+2. vLLM prefix caching: cross-tenant timing side channel.
+3. Package TenantIsolation and the vLLM hook as an installable library.
+4. Repeat the in-process tests with a larger model on a datacenter GPU.
 
 ---
 

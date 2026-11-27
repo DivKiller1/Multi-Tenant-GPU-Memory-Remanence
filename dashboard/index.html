@@ -141,6 +141,24 @@
       </div>
       <p class="muted">30 trials each, Qwen2.5-0.5B, prefix caching off. Scrub = zero the freed KV blocks when the engine goes idle (4.6 GB in ~20 ms). Throughput: 32-request batches, 3 repeats.</p>
     </div>
+    <div class="card" id="blockscrub-card">
+      <h3>vLLM under concurrent load: scrub inside the block manager</h3>
+      <p>Real servers are rarely idle. A hook in vLLM's block manager records every freed KV block and zeroes it just before the next forward pass, so a block is clean before anyone reuses it. Tenant A's request ran alongside four other tenants' requests; we measured how much of A's KV data was still present while the engine kept serving.</p>
+      <div class="scroll">
+        <table id="blockscrub-table" data-source="vllm_blockscrub" data-row-key="defense">
+          <thead><tr>
+            <th data-field="defense">Defense</th>
+            <th class="num" data-field="present_next_step_pct">A's KV values present, next step</th>
+            <th class="num" data-field="present_after_10_steps_pct">After 10 steps</th>
+            <th class="num" data-field="tokens_per_s">Throughput (tokens/s)</th>
+            <th class="num" data-field="zero_ms_per_batch">Zeroing time per batch</th>
+            <th data-field="outputs_identical_to_no_hook">Outputs identical</th>
+          </tr></thead>
+          <tbody data-draw="blockscrubRows"></tbody>
+        </table>
+      </div>
+      <p class="muted">30 trials each; share of A's non-zero fp16 KV values unchanged (about 0.5% is chance matches, the floor). Throughput: 64 concurrent requests, 5 repeats. Identical outputs show the hook never touched a block still in use.</p>
+    </div>
   </section>
 
   <section id="cost">
@@ -195,7 +213,7 @@
   <section id="gateway">
     <span class="eyebrow">Layer 2 · Agent tool-call gateway · early stage</span>
     <h2>The agent gateway: from a fixed grant to per-task policies</h2>
-    <p>An audit found that earlier gateway results leaked the answer into the input, so they were withdrawn. With one fixed READ grant, the gateway blocks most successful attacks only because they need a write-type tool, and it blocks over half of benign tasks for the same reason. A per-task policy, planned from the user's request alone before any tool output is seen, allows only the writes the request asks for. The strict variant also requires the recipient to appear in the request.</p>
+    <p>An audit found that earlier gateway results leaked the answer into the input, so they were withdrawn. With one fixed READ grant, the gateway blocks most successful attacks only because they need a write-type tool, and it blocks over half of benign tasks for the same reason. A per-task policy, planned from the user's request alone before any tool output is seen, allows only the writes the request asks for. The strict variant also requires the recipient to appear in the request. Provenance relaxes that: a recipient may also come from earlier tool output, as long as no injection-style instructions sit next to it. That meets the target of at least 85% of successful attacks blocked with at most 20% of benign tasks blocked.</p>
     <div class="card">
       <div class="scroll">
         <table id="gw-table" data-source="gateway_agentdojo" data-row-key="policy,comparison">
@@ -220,9 +238,10 @@
     <span class="eyebrow">Roadmap</span>
     <h2>What comes next</h2>
     <ol class="next">
-      <li>vLLM: hook the scrub into the block manager so freed blocks are zeroed under concurrent batching, not only when idle.</li>
+      <li>CUDA MPS: processes sharing one GPU context, the boundary between "separate processes" and "one process".</li>
+      <li>vLLM prefix caching: whether one tenant can detect another's prompt prefix from response timing.</li>
+      <li>Package TenantIsolation and the vLLM hook as an installable library.</li>
       <li>Repeat the in-process tests with a larger model on a datacenter GPU.</li>
-      <li>Gateway: argument provenance (track where a recipient came from) to cut the remaining benign blocks.</li>
       <li>Write up as a short paper: process boundary, in-process leak, fix and cost.</li>
     </ol>
   </section>
@@ -389,6 +408,10 @@
     ['defense'], ['present_after_request_pct', gi.fmtPct, 'num'],
     ['trials_stale_after_b', (v, r) => `${v} of ${r.trials}`, 'num'], ['present_after_b_pct', gi.fmtPct, 'num'],
     ['b_output_identical', (v, r) => `${v} of ${r.trials}`, 'num'], ['tokens_per_s', d3.format(',.0f'), 'num'],
+  ]);
+  tableRows('blockscrubRows', 'vllm_blockscrub', [
+    ['defense'], ['present_next_step_pct', gi.fmtPct1, 'num'], ['present_after_10_steps_pct', gi.fmtPct1, 'num'],
+    ['tokens_per_s', d3.format(',.0f'), 'num'], ['zero_ms_per_batch', gi.fmtMs, 'num'], ['outputs_identical_to_no_hook'],
   ]);
   tableRows('poolRows', 'pools_memory', [
     ['defense'], ['tenants', gi.fmtInt, 'num'], ['reserved_mib', d3.format(',.0f'), 'num'], ['request_ms', gi.fmtMs, 'num'],

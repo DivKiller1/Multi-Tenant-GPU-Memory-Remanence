@@ -498,7 +498,8 @@ FR-13 & Build the results dashboard from raw result files & Medium & Implemented
 FR-14 & Zero freed vLLM KV-cache blocks (engine idle) & Medium & Implemented & \texttt{vllm\_tenant\_leak.py} \\ \hline
 FR-15 & Per-task tool policies in the gateway & Medium & Implemented & \texttt{gateway/policy\_planner.py} \\ \hline
 FR-16 & Per-tenant memory pools with scrub-before-release & Medium & Implemented & \texttt{tenant\_pools.py} \\ \hline
-FR-17 & Zero freed vLLM blocks inside the block manager under batching & Medium & Planned & --- \\ \hline
+FR-17 & Zero freed vLLM blocks inside the block manager under batching & Medium & Implemented & \texttt{vllm\_blockscrub.py} \\ \hline
+FR-18 & Allow recipients from earlier tool data without instruction markers (provenance) & Medium & Implemented & \texttt{gateway/policy\_planner.py} \\ \hline
 \end{tabularx}
 \caption{System Functional Requirements Catalog}
 \label{tab:functional_requirements}
@@ -542,10 +543,10 @@ FR-17 & Zero freed vLLM blocks inside the block manager under batching & Medium 
 \subsection[Security Requirements]{\uline{Security Requirements}}
 \begin{enumerate}
     \item \textbf{In-process tenant isolation:} With \texttt{TenantIsolation} enabled, no tenant's data may be recoverable by a later request or co-resident code. \textit{Verified:} 0/30 recoveries in each of four tests (presence and plugin, with and without \texttt{empty\_cache()}), against 30/30 without it.
-    \item \textbf{Alternative defenses:} Per-tenant pools: 0/30 recoveries in every test (8 cells, including pool eviction). vLLM: without scrubbing, part of the prior tenant's KV data survived the next request in 30/30 trials; with freed-block scrubbing, 0/30.
+    \item \textbf{Alternative defenses:} Per-tenant pools: 0/30 recoveries in every test (8 cells, including pool eviction). vLLM: without scrubbing, part of the prior tenant's KV data survived the next request in 30/30 trials; with freed-block scrubbing, 0/30. Under concurrent batching, 58\% of a finished tenant's KV values remained one step later without the block-manager hook and 0.5\% (noise floor) with it; other tenants' outputs identical in 30/30 trials.
     \item \textbf{Output integrity:} The isolation layer must not change model outputs. \textit{Verified:} Tenant B's logits bit-identical in 120/120 trials with isolation on.
     \item \textbf{Cross-process isolation (measured property, not enforced by this system):} 0 matches in 420 valid trials; $\le 3.3\%$ leak bound over 90 guaranteed-overlap trials (driver 595.91.07); November rerun 60/60 valid, 0 matches (driver 595.112.07).
-    \item \textbf{Gateway policy enforcement:} Cross-namespace, cross-tenant and privilege-escalating calls are blocked before dispatch. \textit{Measured on real traces (label-blind AgentDojo), successful attacks blocked / benign tasks blocked:} fixed READ grant 91.3\% / 55.7\%; per-task policy 67.9\% / 15.5\%; per-task with strict recipients 88.4\% / 34.0\%. No detection-rate requirement is claimed as met.
+    \item \textbf{Gateway policy enforcement:} Cross-namespace, cross-tenant and privilege-escalating calls are blocked before dispatch. \textit{Measured on real traces (label-blind AgentDojo), successful attacks blocked / benign tasks blocked:} fixed READ grant 91.3\% / 55.7\%; per-task policy 67.9\% / 15.5\%; per-task with strict recipients 88.4\% / 34.0\%; per-task with argument provenance 86.2\% / 16.5\%. No detection-rate requirement is claimed as met.
     \item \textbf{Experiment security:} Cloud instances accept SSH only from the operator's IP; secrets are never written to results.
 \end{enumerate}
 
@@ -575,7 +576,7 @@ NFR-4 & Integrity & Outputs bit-identical with isolation on (Measured: 120/120) 
 NFR-5 & Validity & Scanner controls pass before and after every run & High & Validated & \texttt{validate\_scanner.py} \\ \hline
 NFR-6 & Timing & Victim write within trial timeout up to 85\% VRAM & Medium & Validated & \texttt{victim.py} \\ \hline
 NFR-7 & Traceability & Every reported number traces to a raw file & Medium & Validated & \texttt{dashboard/} \\ \hline
-NFR-8 & Detection & Gateway blocks $\ge$ 85\% of successful attacks at $\le$ 20\% benign blocks & Medium & Not met (88.4\% / 34.0\%) & \texttt{gateway/} \\ \hline
+NFR-8 & Detection & Gateway blocks $\ge$ 85\% of successful attacks at $\le$ 20\% benign blocks & Medium & Met (86.2\% / 16.5\%, provenance) & \texttt{gateway/} \\ \hline
 NFR-9 & Isolation & vLLM: 0 trials with prior tenant's KV after scrub (Measured: 0/30) & Medium & Validated & \texttt{vllm\_tenant\_leak.py} \\ \hline
 \end{tabularx}
 \caption{System Non-Functional Requirements Catalog}
@@ -689,8 +690,8 @@ Scrub cost is $t_{\text{scrub}} \approx t_0 + B_{\text{free}} / R$, where $B_{\t
 \textbf{ISSUE-3} & \textbf{Two configurations timed out:} pattern generation too slow for 85\% VRAM and fragmented allocation. & Resolved & Generator vectorised (byte-identical); rerun 60/60 valid, 0 matches (driver 595.112.07). \\ \hline
 \textbf{ISSUE-4} & \textbf{CUDA MPS study incomplete:} instance terminated at 5 of 30 trials. & Withdrawn & No verdict drawn; raw file kept. \\ \hline
 \textbf{ISSUE-5} & \textbf{In-process probe bug:} first probe requested whole blocks and missed small-pool memory, reporting 0 leakage. & Resolved & Probe requests small-pool space in $\le$ 1 MiB pieces; documented as a measurement pitfall. \\ \hline
-\textbf{ISSUE-6} & \textbf{vLLM KV persistence:} prior tenant's KV data survived the next request in 30/30 trials. & Partly resolved & Freed-block scrub removes it (0/30) when the engine is idle; block-manager hook for concurrent batching planned (FR-17). \\ \hline
-\textbf{ISSUE-7} & \textbf{Gateway false blocks:} strict per-task policy still blocks 34\% of benign tasks. & Open & Per-task policies implemented (FR-15); argument provenance planned. \\ \hline
+\textbf{ISSUE-6} & \textbf{vLLM KV persistence:} prior tenant's KV data survived the next request in 30/30 trials. & Resolved & Freed-block scrub when idle (0/30) and a block-manager hook under concurrent batching (58\% $\rightarrow$ 0.5\%, outputs unchanged) (FR-14, FR-17). \\ \hline
+\textbf{ISSUE-7} & \textbf{Gateway false blocks:} strict per-task policy blocked 34\% of benign tasks. & Resolved on AgentDojo & Argument provenance (FR-18): 86.2\% of successful attacks blocked at 16.5\% benign; narrow margin, one benchmark. \\ \hline
 \textbf{ISSUE-9} & \textbf{Pools harness accumulated memory:} first run filled the 4 GB GPU because the probe side's pool kept every trial's allocations. & Resolved & Per-trial reset of the probe tenant's pool; aborted run kept in \texttt{results/aborted/}. \\ \hline
 \textbf{ISSUE-8} & \textbf{Early ``RTX 3050'' runs:} device label unverified; the team laptop reports an RTX 2050. & Open & Reported as unverified spot checks only. \\ \hline
 \end{tabularx}
