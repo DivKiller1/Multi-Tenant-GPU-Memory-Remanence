@@ -1048,6 +1048,7 @@ FR-16 & Per-tenant memory pools with scrub-before-release & Medium & Implemented
 FR-17 & Zero freed vLLM blocks inside the block manager under batching & Medium & Implemented & \texttt{vllm\_blockscrub.py} \\ \hline
 FR-18 & Allow recipients from earlier tool data without instruction markers (provenance) & Medium & Implemented & \texttt{gateway/policy\_planner.py} \\ \hline
 FR-19 & Per-tenant salt in vLLM's prefix-cache key (no cross-tenant cache sharing) & Medium & Implemented & \texttt{vllm\_prefix\_timing.py} \\ \hline
+FR-20 & Gateway HTTP service: tenant API keys, per-task tokens, server-side identity and privileges, per-task sessions & High & Implemented & \texttt{gateway/service.py} \\ \hline
 \end{tabularx}
 \caption{System Functional Requirements Catalog}
 \label{tab:functional_requirements}
@@ -1241,6 +1242,8 @@ Scrub cost is $t_{\text{scrub}} \approx t_0 + B_{\text{free}} / R$, where $B_{\t
 \textbf{ISSUE-6} & \textbf{vLLM KV persistence:} prior tenant's KV data survived the next request in 30/30 trials. & Resolved & Freed-block scrub when idle (0/30) and a block-manager hook under concurrent batching (58\% $\rightarrow$ 0.5\%, outputs unchanged) (FR-14, FR-17). \\ \hline
 \textbf{ISSUE-7} & \textbf{Gateway false blocks:} strict per-task policy blocked 34\% of benign tasks. & Resolved on AgentDojo & Argument provenance (FR-18): 86.2\% of successful attacks blocked at 16.5\% benign; narrow margin, one benchmark. \\ \hline
 \textbf{ISSUE-9} & \textbf{Pools harness accumulated memory:} first run filled the 4 GB GPU because the probe side's pool kept every trial's allocations. & Resolved & Per-trial reset of the probe tenant's pool; aborted run kept in \texttt{results/aborted/}. \\ \hline
+\textbf{ISSUE-10} & \textbf{Gateway service trusted the caller:} identity and required privilege came from the request body (a write labelled READ was allowed); one shared session. & Resolved & New service (FR-20); 13 security tests; AgentDojo replay through the service matches the offline evaluation in 6,872/6,872 episodes. \\ \hline
+\textbf{ISSUE-11} & \textbf{Provenance depends on injection wording:} a simulated attacker avoiding the marker phrases reduces blocked attacks from 86.2\% to 70.1\%. & Open & Strict recipients do not depend on wording (88.4\%) but block 34\% of benign tasks. \\ \hline
 \textbf{ISSUE-8} & \textbf{Early ``RTX 3050'' runs:} device label unverified; the team laptop reports an RTX 2050. & Open & Reported as unverified spot checks only. \\ \hline
 \end{tabularx}
 \caption{Requirements and Architectural Issues Registry}

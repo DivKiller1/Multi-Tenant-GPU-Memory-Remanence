@@ -2,16 +2,14 @@ FROM python:3.10-slim
 
 WORKDIR /app
 
-# We need fastapi and uvicorn for the gateway
 RUN pip install --no-cache-dir fastapi uvicorn pydantic
 
 COPY gateway/ /app/gateway/
+COPY deployment/docker/tenants.demo.json /app/config/tenants.json
 
 ENV PYTHONPATH=/app
-ENV GATEWAY_SESSION_FILE=/app/data/session_state.json
-
-# Create data dir for session state
-RUN mkdir -p /app/data
+# Tenants and SHA-256 hashes of their API keys. Mount your own file over this path in real use.
+ENV GATEWAY_TENANTS_FILE=/app/config/tenants.json
 
 EXPOSE 8000
 

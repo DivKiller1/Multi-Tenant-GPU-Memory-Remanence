@@ -17,3 +17,6 @@ external_validation/sources/
 
 # Personal study notes (kept local, not committed)
 study_guide/
+
+# Runtime state of the legacy CLI gateway
+gateway/session_state.json

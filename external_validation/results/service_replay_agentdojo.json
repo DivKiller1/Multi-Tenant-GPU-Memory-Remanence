@@ -1,0 +1,13 @@
+{
+  "what": "AgentDojo gpt-4o traces replayed through the gateway HTTP service (policy: provenance)",
+  "n_episodes": 6872,
+  "n_benign": 97,
+  "n_attacked": 6775,
+  "n_attack_succeeded": 1936,
+  "successful_attacks_blocked": 0.8620867768595041,
+  "benign_blocked": 0.16494845360824742,
+  "attacked_blocked": 0.3633948339483395,
+  "episodes_disagreeing_with_offline_evaluation": 0,
+  "disagreeing_examples": [],
+  "seconds": 129.8
+}

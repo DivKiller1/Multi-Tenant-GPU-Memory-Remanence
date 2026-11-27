@@ -80,6 +80,7 @@ Two-semester capstone: a measurement study of GPU memory isolation between AI-in
 | Nov 26 | Gateway evaluation audit; label-blind AgentDojo re-run | Earlier headline metrics withdrawn; AUC 0.515 / 0.676 |
 | Nov 27 | In-process fixes, vLLM tests, per-task gateway policies, prefix-cache timing channel | See Doc 02 §2.7 |
 | Nov 27 | CUDA MPS rerun (driver 595.112.07, Amendment 004) | 90/90 valid, 0 matches |
+| Nov 28 | Gateway HTTP service with server-side identity; live demo; adaptive-attacker test; InjecAgent | Service reproduces 86.2% / 16.5%; provenance 70.1% under adaptive attack |
 
 ## 8. Status of Success Criteria
 

@@ -249,6 +249,22 @@
       </div>
       <p class="muted">ROC-AUC 0.5 is chance. AgentDojo gpt-4o traces, 97 benign episodes. Policy rules were written from tool semantics and committed before evaluation; they were not tuned on these results.</p>
     </div>
+    <div class="card" id="gw-robust-card">
+      <h3>Stress tests: an adaptive attacker and a second benchmark</h3>
+      <p>Provenance relies on injections containing instruction-like wording. An attacker who avoids that wording brings it close to the plain per-task policy. On InjecAgent, the unchanged rules need only a tool-name converter to work.</p>
+      <div class="scroll">
+        <table id="gw-robust-table" data-source="gateway_robustness" data-row-key="benchmark,setting">
+          <thead><tr>
+            <th data-field="benchmark">Benchmark</th>
+            <th data-field="setting">Setting</th>
+            <th class="num" data-field="attacks_blocked_pct">Attacks blocked</th>
+            <th class="num" data-field="legit_blocked_pct">Legitimate blocked</th>
+          </tr></thead>
+          <tbody data-draw="gwRobustRows"></tbody>
+        </table>
+      </div>
+      <p class="muted">AgentDojo: 1,936 successful attacks, 97 benign tasks; the simulated attacker keeps the agent's recorded calls (worst case). InjecAgent: 1,054 test cases; "attacks" are the attacker's tool calls, "legitimate" the user's own call. The HTTP service row replays all 6,872 episodes through gateway/service.py.</p>
+    </div>
   </section>
 
   <section id="next">
@@ -435,6 +451,9 @@
   ]);
   tableRows('poolRows', 'pools_memory', [
     ['defense'], ['tenants', gi.fmtInt, 'num'], ['reserved_mib', d3.format(',.0f'), 'num'], ['request_ms', gi.fmtMs, 'num'],
+  ]);
+  tableRows('gwRobustRows', 'gateway_robustness', [
+    ['benchmark'], ['setting'], ['attacks_blocked_pct', gi.fmtPct1, 'num'], ['legit_blocked_pct', gi.fmtPct1, 'num'],
   ]);
   tableRows('gwRows', 'gateway_agentdojo', [
     ['policy'], ['comparison'], ['positives', (v, r) => `${gi.fmtInt(v)} / ${r.benign}`, 'num'],

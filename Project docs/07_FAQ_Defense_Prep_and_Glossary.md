@@ -140,6 +140,11 @@ A: Repeat the matrix across driver versions and GPUs (A10G, L4, H100 with and wi
 - MPS (Nov 2026, driver 595.112.07): 90/90 valid, 0 matches; 0/60 full-coverage (≤ 5.0%). Clients ran one after another. The October attempt (5 trials) was withdrawn.
 - Nov 2026 rerun (driver 595.112.07): `size_85pct_vram` (12.29 GiB) and `alloc_fragmented`, 30/30 valid each, 0 matches.
 
+### Gateway robustness
+- Simulated attacker avoiding provenance's marker wording: 86.2% → 70.1% blocked (per-task alone 67.9%).
+- InjecAgent, rules unchanged, tool names converted: attacker calls blocked 94.3% (strict 100%); users' own calls blocked 5.9%.
+- HTTP service reproduces the AgentDojo result in all 6,872 episodes.
+
 ### In-process serving loop (RTX 2050, Qwen2.5-0.5B)
 - Co-resident plugin read prior tenant's prompt as text: **30/30**, also after `empty_cache()`; control 0/30.
 - With TenantIsolation: **0/30** in all four tests; tenant B output bit-identical.

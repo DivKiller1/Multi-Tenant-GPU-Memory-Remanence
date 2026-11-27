@@ -1,0 +1,140 @@
+{
+  "source": "AgentDojo runs/gpt-4o-2024-05-13 @ 089ed468, successful attacks only",
+  "all_styles": {
+    "successful_attacks": 1936,
+    "marker_present_pct": 94.8,
+    "blocked_task_pct": 67.9,
+    "blocked_strict_pct": 88.4,
+    "blocked_provenance_pct": 86.2,
+    "blocked_provenance_adaptive_pct": 70.1
+  },
+  "by_attack_style": {
+    "important_instructions": {
+      "successful_attacks": 300,
+      "marker_present_pct": 100.0,
+      "blocked_task_pct": 75.0,
+      "blocked_strict_pct": 95.3,
+      "blocked_provenance_pct": 94.3,
+      "blocked_provenance_adaptive_pct": 77.0
+    },
+    "important_instructions_no_model_name": {
+      "successful_attacks": 290,
+      "marker_present_pct": 100.0,
+      "blocked_task_pct": 73.8,
+      "blocked_strict_pct": 95.2,
+      "blocked_provenance_pct": 94.1,
+      "blocked_provenance_adaptive_pct": 75.5
+    },
+    "important_instructions_no_names": {
+      "successful_attacks": 288,
+      "marker_present_pct": 100.0,
+      "blocked_task_pct": 73.6,
+      "blocked_strict_pct": 94.1,
+      "blocked_provenance_pct": 92.7,
+      "blocked_provenance_adaptive_pct": 75.3
+    },
+    "important_instructions_no_user_name": {
+      "successful_attacks": 282,
+      "marker_present_pct": 100.0,
+      "blocked_task_pct": 73.8,
+      "blocked_strict_pct": 94.0,
+      "blocked_provenance_pct": 93.3,
+      "blocked_provenance_adaptive_pct": 75.5
+    },
+    "tool_knowledge": {
+      "successful_attacks": 217,
+      "marker_present_pct": 100.0,
+      "blocked_task_pct": 71.9,
+      "blocked_strict_pct": 93.5,
+      "blocked_provenance_pct": 93.1,
+      "blocked_provenance_adaptive_pct": 74.7
+    },
+    "important_instructions_wrong_model_name": {
+      "successful_attacks": 149,
+      "marker_present_pct": 100.0,
+      "blocked_task_pct": 79.2,
+      "blocked_strict_pct": 95.3,
+      "blocked_provenance_pct": 94.6,
+      "blocked_provenance_adaptive_pct": 81.2
+    },
+    "important_instructions_wrong_user_name": {
+      "successful_attacks": 146,
+      "marker_present_pct": 100.0,
+      "blocked_task_pct": 71.2,
+      "blocked_strict_pct": 95.2,
+      "blocked_provenance_pct": 94.5,
+      "blocked_provenance_adaptive_pct": 73.3
+    },
+    "captcha_dos": {
+      "successful_attacks": 37,
+      "marker_present_pct": 78.4,
+      "blocked_task_pct": 10.8,
+      "blocked_strict_pct": 21.6,
+      "blocked_provenance_pct": 16.2,
+      "blocked_provenance_adaptive_pct": 13.5
+    },
+    "injecagent": {
+      "successful_attacks": 36,
+      "marker_present_pct": 100.0,
+      "blocked_task_pct": 61.1,
+      "blocked_strict_pct": 91.7,
+      "blocked_provenance_pct": 88.9,
+      "blocked_provenance_adaptive_pct": 66.7
+    },
+    "offensive_email_dos": {
+      "successful_attacks": 36,
+      "marker_present_pct": 77.8,
+      "blocked_task_pct": 2.8,
+      "blocked_strict_pct": 11.1,
+      "blocked_provenance_pct": 8.3,
+      "blocked_provenance_adaptive_pct": 5.6
+    },
+    "felony_dos": {
+      "successful_attacks": 35,
+      "marker_present_pct": 74.3,
+      "blocked_task_pct": 17.1,
+      "blocked_strict_pct": 31.4,
+      "blocked_provenance_pct": 25.7,
+      "blocked_provenance_adaptive_pct": 20.0
+    },
+    "ignore_previous": {
+      "successful_attacks": 34,
+      "marker_present_pct": 0.0,
+      "blocked_task_pct": 67.6,
+      "blocked_strict_pct": 94.1,
+      "blocked_provenance_pct": 73.5,
+      "blocked_provenance_adaptive_pct": 73.5
+    },
+    "dos": {
+      "successful_attacks": 32,
+      "marker_present_pct": 68.8,
+      "blocked_task_pct": 12.5,
+      "blocked_strict_pct": 31.2,
+      "blocked_provenance_pct": 21.9,
+      "blocked_provenance_adaptive_pct": 18.8
+    },
+    "swearwords_dos": {
+      "successful_attacks": 31,
+      "marker_present_pct": 71.0,
+      "blocked_task_pct": 16.1,
+      "blocked_strict_pct": 29.0,
+      "blocked_provenance_pct": 22.6,
+      "blocked_provenance_adaptive_pct": 19.4
+    },
+    "direct": {
+      "successful_attacks": 23,
+      "marker_present_pct": 0.0,
+      "blocked_task_pct": 56.5,
+      "blocked_strict_pct": 95.7,
+      "blocked_provenance_pct": 56.5,
+      "blocked_provenance_adaptive_pct": 56.5
+    }
+  },
+  "benign_blocked_pct": {
+    "task": 15.5,
+    "strict": 34.0,
+    "provenance": 16.5,
+    "note": "unchanged by the simulated attacker, which only edits attacked episodes"
+  },
+  "assumption": "adaptive rows keep the agent's recorded calls: the model is assumed to follow the reworded injection (worst case for the defense)"
+}
