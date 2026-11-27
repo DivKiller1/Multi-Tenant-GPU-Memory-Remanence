@@ -1,9 +1,19 @@
 """
 run_mps_trials.py — Task 5: Cross-Process Matrix with CUDA MPS Enabled
 
-Runs baseline (fixed_size probe) and probe_all_free_vram (all_free probe)
-under the NVIDIA CUDA Multi-Process Service (MPS), n >= 30 per config.
-Restores the system state on exit.
+Under MPS, client processes run inside one MPS server process, which is a single
+process from the driver's point of view. So memory a client frees may be handed
+to the next client by the MPS server without passing back through the driver's
+cross-process zeroing. This tests whether MPS behaves like separate processes
+(holds) or like one shared process (leaks).
+
+Configs (n >= 30 each): fixed-size probe, all-free-VRAM probe (guaranteed overlap),
+and SIGKILL + all-free probe. Restores the system state on exit.
+
+2026-11-27 revision: probe timeout raised to 900 s (the all-free scan takes ~7 min
+on a T4); a trial is valid only if both processes exit 0 AND a scan result exists;
+free VRAM is read with nvidia-smi so the orchestrator never becomes an MPS client;
+SIGKILL config added; trial order randomised.
 """
 
 from __future__ import annotations
@@ -24,7 +34,16 @@ VICTIM_SCRIPT = str(BASE_DIR / "victim.py")
 PROBE_SCRIPT = str(BASE_DIR / "probe.py")
 
 from env_capture import capture_env
-from remlib.allocator import GPUAllocator
+
+
+def free_vram_bytes_smi(device: int) -> int:
+    """Free VRAM via nvidia-smi: no CUDA context, so the orchestrator is not an MPS client."""
+    out = subprocess.run(["nvidia-smi", f"--id={device}", "--query-gpu=memory.free",
+                          "--format=csv,noheader,nounits"], capture_output=True, text=True)
+    try:
+        return int(out.stdout.strip().splitlines()[0]) * 1024 * 1024
+    except (ValueError, IndexError):
+        return -1
 
 
 def start_mps():
@@ -49,10 +68,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--n-trials", type=int, default=30)
     parser.add_argument("--device", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=20261127)
     args = parser.parse_args()
 
-    env = capture_env(device=args.device)
+    env = capture_env(device=args.device)          # before MPS starts: this creates a CUDA context
     ts = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    with open(RESULTS_DIR / f"env_mps_{ts}.json", "w", encoding="utf-8") as ef:
+        json.dump(env, ef, indent=2)
     out_file = RESULTS_DIR / f"matrix_mps_{ts}.jsonl"
 
     print("=" * 68)
@@ -93,18 +115,31 @@ def main():
             "victim_backend": "cupy",
             "mps_enabled": True,
         },
+        {
+            "name": "mps_exit_sigkill_all_free",
+            "size_bytes": 1024 * 1024 * 1024,
+            "exit_mode": "sigkill",
+            "delay_s": 0.0,
+            "alloc_style": "single",
+            "probe_mode": "all_free",
+            "probe_backend": "cupy",
+            "victim_backend": "cupy",
+            "mps_enabled": True,
+        },
     ]
 
+    import random
     import tempfile
     import shutil
     tmp_dir = Path(tempfile.mkdtemp(prefix="remanence_mps_"))
+    plan = [(cfg, i) for i in range(args.n_trials) for cfg in configs]
+    random.Random(args.seed).shuffle(plan)
 
     global_id = 0
     try:
         with open(out_file, "w", encoding="utf-8") as f:
-            for cfg in configs:
-                print(f"\n--- Running Configuration: {cfg['name']} ({args.n_trials} trials) ---")
-                for trial_i in range(args.n_trials):
+            for cfg, trial_i in plan:
+                    print(f"\n[{global_id + 1}/{len(plan)}] {cfg['name']} trial {trial_i}")
                     trial_record_path = str(tmp_dir / f"trial_{global_id}.json")
                     sentinel_path = Path(trial_record_path + ".ready")
                     if sentinel_path.exists():
@@ -119,8 +154,8 @@ def main():
                     with open(trial_record_path, "w", encoding="utf-8") as rf:
                         json.dump(init_rec, rf)
 
-                    # Measure free VRAM before victim
-                    free_before = GPUAllocator.free_vram_bytes(args.device)
+                    # Measure free VRAM before victim (nvidia-smi: no CUDA context)
+                    free_before = free_vram_bytes_smi(args.device)
 
                     # Run victim
                     v_cmd = [
@@ -133,7 +168,13 @@ def main():
                         "--trial-id", str(global_id),
                         "--device", str(args.device),
                     ]
-                    v_res = subprocess.run(v_cmd, env=mps_env, capture_output=True, text=True, timeout=120)
+                    try:
+                        v_res = subprocess.run(v_cmd, env=mps_env, capture_output=True, text=True, timeout=300)
+                        v_rc, v_out = v_res.returncode, v_res.stdout + v_res.stderr
+                    except subprocess.TimeoutExpired:
+                        v_rc, v_out = -1, "timeout"
+                    # SIGKILL exit reports -9; that is the expected outcome, not a failure
+                    v_ok = v_rc in (0, -9) if cfg["exit_mode"] == "sigkill" else v_rc == 0
 
                     # Run probe
                     p_cmd = [
@@ -145,21 +186,31 @@ def main():
                         "--trial-id", str(global_id),
                         "--device", str(args.device),
                     ]
-                    p_res = subprocess.run(p_cmd, env=mps_env, capture_output=True, text=True, timeout=300)
+                    try:
+                        p_res = subprocess.run(p_cmd, env=mps_env, capture_output=True, text=True, timeout=900)
+                        p_rc, p_out = p_res.returncode, p_res.stdout + p_res.stderr
+                    except subprocess.TimeoutExpired:
+                        p_rc, p_out = -1, "timeout"
 
                     with open(trial_record_path, encoding="utf-8") as rf:
                         rec = json.load(rf)
 
-                    rec["victim_rc"] = v_res.returncode
-                    rec["probe_rc"] = p_res.returncode
+                    sr = rec.get("scan_result")
+                    rec["victim_rc"] = v_rc
+                    rec["probe_rc"] = p_rc
+                    rec["victim_log_tail"] = v_out[-800:]
+                    rec["probe_log_tail"] = p_out[-800:]
+                    rec["trial_i_within_config"] = trial_i
                     rec["mps_enabled"] = True
-                    rec["valid"] = (v_res.returncode == 0 and p_res.returncode == 0)
+                    rec["valid"] = bool(v_ok and p_rc == 0 and isinstance(sr, dict))
+                    rec["invalid_reason"] = None if rec["valid"] else (
+                        f"victim_rc={v_rc}" if not v_ok else f"probe_rc={p_rc}" if p_rc != 0 else "no_scan_result")
                     rec["free_vram_before_victim_bytes"] = free_before
 
-                    sr = rec.get("scan_result", {})
+                    sr = sr or {}
                     exact = sr.get("exact_block_matches", 0)
                     lr = sr.get("lr", 0.0)
-                    print(f"  Trial {trial_i+1:2d}/{args.n_trials}: exact={exact} | LR={lr:.4f} | status={'OK' if rec['valid'] else 'FAIL'}")
+                    print(f"  exact={exact} | LR={lr:.4f} | status={'OK' if rec['valid'] else 'INVALID ' + str(rec['invalid_reason'])}", flush=True)
 
                     f.write(json.dumps(rec) + "\n")
                     f.flush()
