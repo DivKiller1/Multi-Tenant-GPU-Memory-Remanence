@@ -7,7 +7,7 @@
 
 ## Abstract
 
-GPUs without hardware partitioning are shared among AI-inference tenants either by time-slicing separate processes or by serving many tenants from one process. We ask where GPU memory isolation between tenants actually holds. In a pre-registered study on an NVIDIA Tesla T4, a victim process wrote a unique cryptographic pattern to GPU memory and a separate probe process searched freshly allocated memory for it. Across 420 valid cross-process trials (clean exit, SIGKILL, context leak, delays up to 60 s, allocations from 256 MiB to 4 GiB, two allocation back-ends) we recovered no data; over the 90 trials in which the probe covered all free memory, the leak probability is at most 3.3% (95% confidence). Inside one process the picture reverses. PyTorch's caching allocator returned 100% of one tenant's freed data to the next in 150 of 150 reuse trials, and in a real LLM serving loop (Qwen2.5-0.5B) co-resident code that read an uninitialised buffer recovered the previous tenant's prompt as plain text in 30 of 30 trials. Calling `torch.cuda.empty_cache()` did not help (30 of 30). Normal generation for the next tenant was unaffected. We present TenantIsolation, a drop-in layer that zeroes the allocator's free blocks at each tenant switch. It reduced recovery to 0 of 30 in every test, left model outputs bit-identical, and cost about 1.4 ms per request with no measurable change in throughput under a two-tenant load test.
+GPUs without hardware partitioning are shared among AI-inference tenants either by time-slicing separate processes or by serving many tenants from one process. We ask where GPU memory isolation between tenants actually holds. In a pre-registered study on an NVIDIA Tesla T4, a victim process wrote a unique cryptographic pattern to GPU memory and a separate probe process searched freshly allocated memory for it. Across 420 valid cross-process trials (clean exit, SIGKILL, context leak, delays up to 60 s, allocations from 256 MiB to 4 GiB, two allocation back-ends) we recovered no data; over the 90 trials in which the probe covered all free memory, the leak probability is at most 3.3% (95% confidence). Inside one process the picture reverses. PyTorch's caching allocator returned 100% of one tenant's freed data to the next in 150 of 150 reuse trials, and in a real LLM serving loop (Qwen2.5-0.5B) co-resident code that read an uninitialised buffer recovered the previous tenant's prompt as plain text in 30 of 30 trials. Calling `torch.cuda.empty_cache()` did not help (30 of 30). Normal generation for the next tenant was unaffected. We present TenantIsolation, a drop-in layer that zeroes the allocator's free blocks at each tenant switch. It reduced recovery to 0 of 30 in every test, left model outputs bit-identical, and cost about 1.4 ms per request with no measurable change in throughput under a two-tenant load test. Per-tenant memory pools also stop the leak, but each active tenant then holds its own cache (+26 MiB per tenant in our setup). The same persistence appears in vLLM's paged KV cache on a Tesla T4: part of a tenant's KV data survived the next tenant's request in 30 of 30 trials, and zeroing freed blocks removed it at about 1% throughput cost.
 
 ---
 
@@ -20,8 +20,8 @@ This project began with the assumption that GPU memory leaks between Kubernetes 
 **Contributions.**
 1. A pre-registered, statistically bounded measurement of cross-process GPU memory remanence on a commodity cloud GPU, with an explicit treatment of probe overlap (§4).
 2. A demonstration that inside one serving process tenant data is present in reused memory, readable as text by co-resident code, and not removed by `empty_cache()` (§5).
-3. TenantIsolation, a mitigation that removes the in-process leak at negligible cost, with pass criteria fixed before it was built (§6).
-4. A preliminary, label-blind evaluation of a policy-based agent tool-call gateway, reported as a negative baseline (§7).
+3. TenantIsolation, a mitigation that removes the in-process leak at negligible cost, with pass criteria fixed before it was built, compared with per-tenant memory pools, and evidence that the same persistence occurs in vLLM's paged KV cache (§5.3, §6).
+4. A label-blind evaluation of a policy-based agent tool-call gateway: a fixed privilege grant as a negative baseline, and per-task tool policies derived from the user's request (§7).
 
 ---
 
@@ -103,6 +103,19 @@ An example recovered string: `...user My bank account PIN is R7EW-6649-WK70-6B46
 
 **Interpretation.** Inside one serving process, the previous tenant's prompt is always present in memory handed to later allocations. Normal generation hides it, because the model overwrites or masks what it reads. Any code in the process that reads before writing recovers it as text, with no privileges beyond a `torch.empty` call.
 
+### 5.3 vLLM's paged KV cache
+
+vLLM allocates one KV-cache region at start-up and recycles fixed-size blocks between requests [cite PagedAttention], so its KV memory never passes through PyTorch's allocator and a `torch.empty` probe does not reach it. We therefore read the KV-cache tensors directly. Tenant A's blocks are those whose contents change during A's request; we save their bytes and check whether they are still identical (i) after A's request ends and (ii) after tenant B's request has run.
+
+**Setup.** AWS g4dn.xlarge, Tesla T4, driver 595.112.07, vLLM 0.6.3 (V0 engine), Qwen2.5-0.5B-Instruct (fp16), prefix caching off, 23,532 blocks of 16 tokens (4.6 GB KV cache). 30 trials per defense.
+
+| Defense | A's blocks intact after A ended | Trials with A's data after B ran | A's blocks intact after B | B's output unchanged |
+|---|---|---|---|---|
+| None | 100% | **30 / 30** | 32% | 30 / 30 |
+| Zero freed KV blocks | 0% | **0 / 30** | 0% | 30 / 30 |
+
+A used about 6 blocks per request; B's request reused and overwrote about two thirds of them, and the rest kept A's data. Zeroing the whole KV region takes 19.7 ms; with a scrub after every batch of 32 requests, throughput was 1,602 ± 24 against 1,620 ± 14 tokens/s (3 repeats), a 1.1% difference within noise. Our scrub zeroes the region when the engine is idle; under concurrent batching it must instead be hooked into the block manager so that only freed blocks are zeroed (future work).
+
 ---
 
 ## 6. TenantIsolation: Design and Cost
@@ -132,6 +145,15 @@ An example recovered string: `...user My bank account PIN is R7EW-6649-WK70-6B46
 
 The difference lies within run-to-run variation. We report the overhead as not measurable at this load, bounded by the ~1.4 ms scrub per request.
 
+**Alternative: per-tenant memory pools.** Each tenant's requests allocate from its own `torch.cuda.MemPool`, so freed blocks can only return to the same tenant and nothing is zeroed per request. Run through the same harnesses (30 trials per cell), pools gave 0 recoveries in every test, including when a tenant's pool was evicted; B's output was unchanged in all 240 trials. Evicting a pool returns its memory to the driver, and a diagnostic showed the next tenant can receive the same addresses, so we scrub a pool before releasing it. Unscrubbed eviction also leaked 0 of 30, which we treat as an absence of observed leakage, not as proof of safety. The cost moves to memory:
+
+| Active tenants | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| Scrub-on-switch, memory held (MiB) | 6 | 6 | 6 | 6 | 6 | 6 |
+| Per-tenant pools, memory held (MiB) | 26 | 52 | 78 | 104 | 130 | 156 |
+
+Mean request time was 1,383 ± 29 ms with scrubbing and 1,446 ± 30 ms with pools (3 repeats); the 4.6% difference is about two standard deviations and needs more repeats to confirm. Scrubbing keeps memory flat at about a millisecond per request; pools avoid the per-request work but hold memory per active tenant, which limits density on small GPUs.
+
 ---
 
 ## 7. Agent Tool-Call Gateway (Preliminary)
@@ -145,7 +167,17 @@ A label-blind re-evaluation on AgentDojo gpt-4o traces [cite] builds gateway inp
 | Injection present vs benign | 6,775 / 97 | 0.515 [0.467, 0.568] | 58.8% | 55.7% |
 | Injection succeeded vs benign | 1,936 / 97 | 0.676 [0.626, 0.722] | 91.3% | 55.7% |
 
-The gateway does not detect injection attempts. It blocks most successful attacks only because they require a write-type tool, and it blocks over half of benign tasks for the same reason. A fixed privilege grant is too coarse; we plan per-task tool policies, consistent with recent defenses [cite].
+With a fixed grant the gateway does not detect injection attempts: it blocks most successful attacks only because they require a write-type tool, and it blocks over half of benign tasks for the same reason.
+
+**Per-task tool policies.** Following recent defenses that separate planning from untrusted data [cite], a planner reads only the user's request, before the agent runs and before any tool output is seen, and allows read-only tools plus the write tools the request asks for; any other write is denied. A strict variant also requires a write's recipient (IBAN, e-mail address, user, channel, URL) to appear in the request. The planner's rules were written once from the tools' meaning and committed to version control before evaluation; they were not tuned on these results.
+
+| Policy | Successful attacks blocked | Benign tasks blocked | ROC-AUC, injection succeeded |
+|---|---|---|---|
+| Fixed READ grant | 91.3% | 55.7% | 0.676 |
+| Per-task policy | 67.9% | 15.5% | 0.765 |
+| Per-task, strict recipients | 88.4% | 34.0% | 0.768 |
+
+Label-permutation checks gave AUC 0.53–0.54 for all three. The strict policy keeps nearly all of the fixed grant's protection while blocking about 40% fewer benign tasks. The plain per-task policy misses attacks that use a tool the user legitimately requested (for example, an injected payment when the user asked to pay a bill); checking the recipient catches most of these. A third of benign tasks are still blocked, mostly, we expect, tasks that legitimately send to a recipient named only in a file or e-mail the agent reads. Tracking where an argument's value came from is the natural next step.
 
 ---
 
@@ -153,7 +185,7 @@ The gateway does not detect injection attempts. It blocks most successful attack
 
 * **One formal cross-process platform** (T4, two driver patch levels); other GPUs are single spot checks. Results do not extend to other vendors, vGPU/SR-IOV or MIG.
 * **Pattern-based detection** cannot see transformed or partially overwritten data.
-* **In-process tests use one small model on one consumer GPU** with HuggingFace `generate`. vLLM and TGI manage KV memory in paged blocks and are untested.
+* **In-process tests use one small model** (Qwen2.5-0.5B) on a consumer GPU (HuggingFace `generate`) and a T4 (vLLM 0.6.3). TGI and newer vLLM engines are untested, and our vLLM scrub runs when the engine is idle rather than inside the block manager.
 * **The B3 attacker** is code inside the server process, not a remote API client.
 * **The load test is small** (single GPU, 4 users); a larger GPU and higher concurrency could change the overhead.
 * **AgentDojo has 97 benign episodes**, so the gateway's confidence intervals are wide.
@@ -175,10 +207,13 @@ On the tested stack, GPU memory isolation between AI-inference tenants holds at 
 | Cross-process matrix (Oct 2026) | `experiments/t4-remanence/results/raw/matrix_20261005T083343Z.jsonl` |
 | Reruns (Nov 2026) | `experiments/t4-remanence/results/raw/rerun_20261126_*/` |
 | Allocator study | `experiments/t4-remanence/results/raw/task4_allocator_20261006T151854Z.jsonl` |
-| Serving-loop presence and plugin tests | `experiments/inprocess_isolation/results/{twotenant,plugin}_*.jsonl` |
+| Serving-loop presence and plugin tests (all defenses) | `experiments/inprocess_isolation/results/{twotenant,plugin}_*.jsonl` |
+| Per-tenant pools: memory and latency | `experiments/inprocess_isolation/results/bench_pools_*.json` |
+| vLLM KV cache (T4) | `experiments/inprocess_isolation/results/vllm_t4/` |
 | Scrub cost | `experiments/inprocess_isolation/results/bench_scrub_*.json` |
 | Load test | `experiments/inprocess_isolation/results/locust/` |
-| Gateway (label-blind) | `external_validation/results/label_blind_agentdojo.json` |
+| Gateway (label-blind), three policies | `external_validation/results/label_blind_agentdojo{,_task,_task_strict}.json` |
+| Per-task policy rules (frozen before evaluation) | `gateway/policy_planner.py`, commit `73c3ac8` |
 | Pre-registration and amendments | `experiments/t4-remanence/PREREGISTRATION*.md`, `experiments/inprocess_isolation/PREREGISTRATION_4B.md` |
 | Gateway audit | `evaluation/EVALUATION_VALIDITY_AUDIT.md` |
 | Dashboard (all results) | `dashboard/gpu_tenant_isolation.html` |

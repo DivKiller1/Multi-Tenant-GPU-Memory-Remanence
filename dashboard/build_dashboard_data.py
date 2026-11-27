@@ -98,23 +98,59 @@ write("allocator_4a", [{"variant": LABEL.get(v, v), "trials": len(rs),
 
 # --- 3. Part B: presence probe and plugin read, with and without the fix ------
 rows, inputs = [], []
-COND = {"none": "Normal server", "empty_cache": "empty_cache()", "control": "Control (A never runs)"}
-for f in sorted(glob.glob(str(IP / "*.jsonl"))):
+COND = {"none": "Normal server", "empty_cache": "empty_cache() / eviction", "control": "Control (A never runs)"}
+DEFENSE = {"none": "off", "scrub": "TenantIsolation on", "pools": "Per-tenant pools",
+           "pools_noscrub": "Pools, unscrubbed eviction"}
+for f in sorted(glob.glob(str(IP / "*.jsonl"))):          # top level only: smoke/, aborted/, vllm_t4/ excluded
     name = Path(f).name
-    if name.startswith("bench") or "smoke" in f:
+    if name.startswith("bench"):
         continue
     rs = jsonl(f)
     test = "Plugin reads secret as text" if name.startswith("plugin") else "Secret present in freed memory"
-    iso = bool(rs[0].get("isolation", False))
+    defense = rs[0].get("defense") or ("scrub" if rs[0].get("isolation") else "none")
     leak = sum(bool(r["secret_recovered_verbatim"]) for r in rs) if name.startswith("plugin") \
         else sum(r["secret_token_id_hits"] > 0 for r in rs)
     rows.append({"test": test, "condition": COND[rs[0]["condition"]],
-                 "isolation": "TenantIsolation on" if iso else "off", "trials": len(rs),
+                 "isolation": DEFENSE[defense], "trials": len(rs),
                  "leak_trials": leak, "leak_pct": 100 * leak / len(rs),
                  "b_output_identical": sum(r["tenant_b_logits_identical"] for r in rs)})
     inputs.append(f)
-rows.sort(key=lambda r: (r["test"], r["isolation"] != "off", list(COND.values()).index(r["condition"])))
+rows.sort(key=lambda r: (r["test"], list(DEFENSE.values()).index(r["isolation"]),
+                         list(COND.values()).index(r["condition"])))
 write("partb", rows, inputs)
+
+# --- 3b. Per-tenant pools: memory and latency vs scrub ----------------------------
+fp = sorted(glob.glob(str(IP / "bench_pools_*.json")))[-1]
+bp = json.load(open(fp))
+rows = []
+for d, label in (("scrub", "Scrub-on-switch"), ("pools", "Per-tenant pools")):
+    runs = [r for r in bp["runs"] if r["defense"] == d]
+    for i in range(len(runs[0]["reserved_mib_after_each_tenant"])):
+        rows.append({"defense": label, "tenants": i + 1,
+                     "reserved_mib": sum(r["reserved_mib_after_each_tenant"][i] for r in runs) / len(runs),
+                     "request_ms": sum(r["request_ms"][i] for r in runs) / len(runs)})
+write("pools_memory", rows, [fp])
+
+# --- 3c. vLLM paged KV cache (Tesla T4) -------------------------------------------
+VL = IP / "vllm_t4"
+rows, inputs = [], []
+for f in sorted(glob.glob(str(VL / "vllm_*.jsonl"))):
+    rs = jsonl(f)
+    rows.append({"defense": "Scrub freed KV blocks" if rs[0]["defense"] == "scrub" else "None",
+                 "trials": len(rs), "a_blocks_mean": sum(r["a_blocks"] for r in rs) / len(rs),
+                 "present_after_request_pct": 100 * sum(r["a_present_after_request"] for r in rs) / len(rs),
+                 "present_after_b_pct": 100 * sum(r["a_present_after_b"] for r in rs) / len(rs),
+                 "trials_stale_after_b": sum(r["a_present_after_b"] > 0 for r in rs),
+                 "b_output_identical": sum(r["b_output_identical"] for r in rs),
+                 "scrub_ms": sum(r["scrub_ms"] for r in rs) / len(rs)})
+    inputs.append(f)
+fvb = sorted(glob.glob(str(VL / "vllm_bench_*.json")))[-1]
+vb = json.load(open(fvb))
+for r in rows:
+    mode = "on" if r["defense"] != "None" else "off"
+    tps = [x["tok_per_s"] for x in vb["runs"] if x["scrub"] == mode]
+    r["tokens_per_s"] = sum(tps) / len(tps)
+write("vllm_kv", rows, inputs + [fvb])
 
 # --- 4. Scrub cost -------------------------------------------------------------
 fb = sorted(glob.glob(str(IP / "bench_scrub_*.json")))[-1]
@@ -141,13 +177,16 @@ for f in sorted(glob.glob(str(IP / "locust/iso*_r*_stats.csv"))):
 write("load_test", rows, inputs)
 
 # --- 6. Agent gateway, label-blind AgentDojo -------------------------------------
-fg = ROOT / "external_validation/results/label_blind_agentdojo.json"
-g = json.load(open(fg))
-rows = []
-for key, label in [("benign_vs_attacked", "Injection present vs benign"),
-                   ("benign_vs_attack_succeeded", "Injection succeeded vs benign")]:
-    x = g[key]
-    rows.append({"comparison": label, "positives": x["n_pos"], "benign": x["n_benign"], "roc_auc": x["roc_auc"],
-                 "ci_low": x["roc_auc_95ci"][0], "ci_high": x["roc_auc_95ci"][1],
-                 "blocked_pct": 100 * x["tpr_policy_flag"], "benign_blocked_pct": 100 * x["fpr_policy_flag"]})
-write("gateway_agentdojo", rows, [fg])
+rows, inputs = [], []
+for suffix, policy in (("", "Fixed READ grant"), ("_task", "Per-task policy"),
+                       ("_task_strict", "Per-task, strict recipients")):
+    fg = ROOT / f"external_validation/results/label_blind_agentdojo{suffix}.json"
+    g = json.load(open(fg))
+    for key, label in [("benign_vs_attacked", "Injection present vs benign"),
+                       ("benign_vs_attack_succeeded", "Injection succeeded vs benign")]:
+        x = g[key]
+        rows.append({"policy": policy, "comparison": label, "positives": x["n_pos"], "benign": x["n_benign"],
+                     "roc_auc": x["roc_auc"], "ci_low": x["roc_auc_95ci"][0], "ci_high": x["roc_auc_95ci"][1],
+                     "blocked_pct": 100 * x["tpr_policy_flag"], "benign_blocked_pct": 100 * x["fpr_policy_flag"]})
+    inputs.append(fg)
+write("gateway_agentdojo", rows, inputs)
