@@ -159,6 +159,23 @@
       </div>
       <p class="muted">30 trials each; share of A's non-zero fp16 KV values unchanged (about 0.5% is chance matches, the floor). Throughput: 64 concurrent requests, 5 repeats. Identical outputs show the hook never touched a block still in use.</p>
     </div>
+    <div class="card" id="prefix-card">
+      <h3>A timing side channel: vLLM's shared prefix cache</h3>
+      <p>With prefix caching on, a prompt that starts like an earlier one skips most of its prefill and answers sooner. Tenant A sent a confidential document; an attacker timed 10 candidates (A's document and 9 decoys differing only in the secret). A per-tenant salt in the cache key stops tenants sharing cached blocks while keeping each tenant's own cache.</p>
+      <div class="scroll">
+        <table id="prefix-table" data-source="vllm_prefix" data-row-key="defense">
+          <thead><tr>
+            <th data-field="defense">Defense</th>
+            <th class="num" data-field="attacker_correct">Attacker found A's document</th>
+            <th class="num" data-field="true_ms">A's document, first token</th>
+            <th class="num" data-field="decoy_ms">Decoys, first token</th>
+            <th class="num" data-field="own_repeat_ms">A's own repeat</th>
+          </tr></thead>
+          <tbody data-draw="prefixRows"></tbody>
+        </table>
+      </div>
+      <p class="muted">30 trials each, 10 candidates (chance = 3 of 30), about 530-token prompts, medians. Tesla T4, vLLM 0.6.3.</p>
+    </div>
   </section>
 
   <section id="cost">
@@ -239,7 +256,6 @@
     <h2>What comes next</h2>
     <ol class="next">
       <li>CUDA MPS: processes sharing one GPU context, the boundary between "separate processes" and "one process".</li>
-      <li>vLLM prefix caching: whether one tenant can detect another's prompt prefix from response timing.</li>
       <li>Package TenantIsolation and the vLLM hook as an installable library.</li>
       <li>Repeat the in-process tests with a larger model on a datacenter GPU.</li>
       <li>Write up as a short paper: process boundary, in-process leak, fix and cost.</li>
@@ -412,6 +428,10 @@
   tableRows('blockscrubRows', 'vllm_blockscrub', [
     ['defense'], ['present_next_step_pct', gi.fmtPct1, 'num'], ['present_after_10_steps_pct', gi.fmtPct1, 'num'],
     ['tokens_per_s', d3.format(',.0f'), 'num'], ['zero_ms_per_batch', gi.fmtMs, 'num'], ['outputs_identical_to_no_hook'],
+  ]);
+  tableRows('prefixRows', 'vllm_prefix', [
+    ['defense'], ['attacker_correct', (v, r) => `${v} of ${r.trials}`, 'num'],
+    ['true_ms', gi.fmtMs, 'num'], ['decoy_ms', gi.fmtMs, 'num'], ['own_repeat_ms', gi.fmtMs, 'num'],
   ]);
   tableRows('poolRows', 'pools_memory', [
     ['defense'], ['tenants', gi.fmtInt, 'num'], ['reserved_mib', d3.format(',.0f'), 'num'], ['request_ms', gi.fmtMs, 'num'],

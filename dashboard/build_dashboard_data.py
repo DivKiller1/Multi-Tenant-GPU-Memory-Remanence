@@ -179,6 +179,20 @@ for r in rows:
         if mode == "on" else "reference"
 write("vllm_blockscrub", rows, inputs + [fbb])
 
+# --- 3e. vLLM prefix-cache timing side channel --------------------------------------
+import statistics as _st
+rows, inputs = [], []
+for f in sorted(glob.glob(str(VL / "vllm_prefix_*.jsonl"))):
+    rs = jsonl(f)
+    rows.append({"defense": "Per-tenant cache salt" if rs[0]["defense"] == "salt" else "Shared prefix cache",
+                 "trials": len(rs), "candidates": rs[0]["n_candidates"], "prompt_tokens": rs[0]["prompt_tokens"],
+                 "attacker_correct": sum(r["attacker_correct"] for r in rs),
+                 "true_ms": _st.median(r["true_ms"] for r in rs),
+                 "decoy_ms": _st.median(r["decoy_median_ms"] for r in rs),
+                 "own_repeat_ms": _st.median(r["a_repeat_ms"] for r in rs)})
+    inputs.append(f)
+write("vllm_prefix", rows, inputs)
+
 # --- 4. Scrub cost -------------------------------------------------------------
 fb = sorted(glob.glob(str(IP / "bench_scrub_*.json")))[-1]
 b = json.load(open(fb))

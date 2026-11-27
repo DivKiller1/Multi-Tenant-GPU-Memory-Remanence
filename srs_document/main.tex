@@ -500,6 +500,7 @@ FR-15 & Per-task tool policies in the gateway & Medium & Implemented & \texttt{g
 FR-16 & Per-tenant memory pools with scrub-before-release & Medium & Implemented & \texttt{tenant\_pools.py} \\ \hline
 FR-17 & Zero freed vLLM blocks inside the block manager under batching & Medium & Implemented & \texttt{vllm\_blockscrub.py} \\ \hline
 FR-18 & Allow recipients from earlier tool data without instruction markers (provenance) & Medium & Implemented & \texttt{gateway/policy\_planner.py} \\ \hline
+FR-19 & Per-tenant salt in vLLM's prefix-cache key (no cross-tenant cache sharing) & Medium & Implemented & \texttt{vllm\_prefix\_timing.py} \\ \hline
 \end{tabularx}
 \caption{System Functional Requirements Catalog}
 \label{tab:functional_requirements}
@@ -543,7 +544,7 @@ FR-18 & Allow recipients from earlier tool data without instruction markers (pro
 \subsection[Security Requirements]{\uline{Security Requirements}}
 \begin{enumerate}
     \item \textbf{In-process tenant isolation:} With \texttt{TenantIsolation} enabled, no tenant's data may be recoverable by a later request or co-resident code. \textit{Verified:} 0/30 recoveries in each of four tests (presence and plugin, with and without \texttt{empty\_cache()}), against 30/30 without it.
-    \item \textbf{Alternative defenses:} Per-tenant pools: 0/30 recoveries in every test (8 cells, including pool eviction). vLLM: without scrubbing, part of the prior tenant's KV data survived the next request in 30/30 trials; with freed-block scrubbing, 0/30. Under concurrent batching, 58\% of a finished tenant's KV values remained one step later without the block-manager hook and 0.5\% (noise floor) with it; other tenants' outputs identical in 30/30 trials.
+    \item \textbf{Alternative defenses:} Per-tenant pools: 0/30 recoveries in every test (8 cells, including pool eviction). vLLM: without scrubbing, part of the prior tenant's KV data survived the next request in 30/30 trials; with freed-block scrubbing, 0/30. Under concurrent batching, 58\% of a finished tenant's KV values remained one step later without the block-manager hook and 0.5\% (noise floor) with it; other tenants' outputs identical in 30/30 trials. Prefix-cache timing channel: an API client identified another tenant's document in 30/30 trials with a shared cache and 5/30 (chance) with a per-tenant cache salt.
     \item \textbf{Output integrity:} The isolation layer must not change model outputs. \textit{Verified:} Tenant B's logits bit-identical in 120/120 trials with isolation on.
     \item \textbf{Cross-process isolation (measured property, not enforced by this system):} 0 matches in 420 valid trials; $\le 3.3\%$ leak bound over 90 guaranteed-overlap trials (driver 595.91.07); November rerun 60/60 valid, 0 matches (driver 595.112.07).
     \item \textbf{Gateway policy enforcement:} Cross-namespace, cross-tenant and privilege-escalating calls are blocked before dispatch. \textit{Measured on real traces (label-blind AgentDojo), successful attacks blocked / benign tasks blocked:} fixed READ grant 91.3\% / 55.7\%; per-task policy 67.9\% / 15.5\%; per-task with strict recipients 88.4\% / 34.0\%; per-task with argument provenance 86.2\% / 16.5\%. No detection-rate requirement is claimed as met.
