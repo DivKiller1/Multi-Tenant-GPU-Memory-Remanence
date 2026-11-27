@@ -1,68 +1,387 @@
 {
-  "verdict": "NO_LEAK_OBSERVED",
-  "controls_passed": true,
-  "configs": {
-    "baseline": {
-      "n": 5,
-      "n_ok": 5,
-      "n_errors": 0,
+  "matrix": {
+    "delay_1.0s": {
+      "name": "delay_1.0s",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
       "detections": 0,
       "detection_rate": 0.0,
       "wilson_ci_95": [
         0.0,
-        0.43449149475208104
+        0.11351298402718175
       ],
-      "rule_of_three_upper": 0.6,
-      "total_exact_blocks": 0,
+      "rule_of_three": 0.1,
       "lr_mean": 0.0,
       "lr_max": 0.0,
-      "lr_min": 0.0,
-      "nonzero_fraction_mean": 0.0,
-      "nonzero_fraction_max": 0.0,
-      "page_entropy_mean_across_trials": 0.0,
-      "experiment_type": "cross_process",
-      "config_sample": {
-        "name": "baseline",
-        "size_bytes": 1073741824,
-        "exit_mode": "clean",
-        "delay_s": 0.0,
-        "alloc_style": "single",
-        "probe_mode": "fixed_size",
-        "probe_backend": "torch",
-        "victim_backend": "torch",
-        "description": "Baseline: 1 GiB, clean exit, 0 ms delay, single alloc"
-      }
+      "nonzero_mean": 0.0,
+      "status": "NO_LEAK_OBSERVED (Weak Evidence / Low Overlap Prob)",
+      "overlap_guaranteed": false
+    },
+    "concurrent_victim_alive": {
+      "name": "concurrent_victim_alive",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.11351298402718175
+      ],
+      "rule_of_three": 0.1,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "nonzero_mean": 0.0,
+      "status": "NO_LEAK_OBSERVED (Guaranteed Overlap)",
+      "overlap_guaranteed": true
+    },
+    "baseline": {
+      "name": "baseline",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.11351298402718175
+      ],
+      "rule_of_three": 0.1,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "nonzero_mean": 0.0,
+      "status": "NO_LEAK_OBSERVED (Weak Evidence / Low Overlap Prob)",
+      "overlap_guaranteed": false
     },
     "same_process_reuse": {
-      "n": 5,
-      "n_ok": 5,
-      "n_errors": 0,
+      "name": "same_process_reuse",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
+      "detections": 30,
+      "detection_rate": 1.0,
+      "wilson_ci_95": [
+        0.8864870159728182,
+        1.0
+      ],
+      "rule_of_three": null,
+      "lr_mean": 1.0,
+      "lr_max": 1.0,
+      "nonzero_mean": 0.8112752278645833,
+      "status": "CONTROL_POSITIVE_CONFIRMED",
+      "overlap_guaranteed": true
+    },
+    "probe_all_free_vram": {
+      "name": "probe_all_free_vram",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
       "detections": 0,
       "detection_rate": 0.0,
       "wilson_ci_95": [
         0.0,
-        0.43449149475208104
+        0.11351298402718175
       ],
-      "rule_of_three_upper": 0.6,
-      "total_exact_blocks": 0,
+      "rule_of_three": 0.1,
       "lr_mean": 0.0,
       "lr_max": 0.0,
-      "lr_min": 0.0,
-      "nonzero_fraction_mean": 0.0,
-      "nonzero_fraction_max": 0.0,
-      "page_entropy_mean_across_trials": 0.0,
-      "experiment_type": "same_process_reuse",
-      "config_sample": {
-        "name": "same_process_reuse",
-        "size_bytes": 1073741824,
-        "exit_mode": "same_process",
-        "delay_s": 0.0,
-        "alloc_style": "single",
-        "probe_mode": "fixed_size",
-        "probe_backend": "torch",
-        "victim_backend": "torch",
-        "description": "Intra-process control: alloc -> write -> free -> realloc -> scan"
-      }
+      "nonzero_mean": 0.0,
+      "status": "NO_LEAK_OBSERVED (Guaranteed Overlap)",
+      "overlap_guaranteed": true
+    },
+    "exit_no_destroy_all_free": {
+      "name": "exit_no_destroy_all_free",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.11351298402718175
+      ],
+      "rule_of_three": 0.1,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "nonzero_mean": 0.0,
+      "status": "NO_LEAK_OBSERVED (Guaranteed Overlap)",
+      "overlap_guaranteed": true
+    },
+    "exit_sigkill_all_free": {
+      "name": "exit_sigkill_all_free",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.11351298402718175
+      ],
+      "rule_of_three": 0.1,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "nonzero_mean": 0.0,
+      "status": "NO_LEAK_OBSERVED (Guaranteed Overlap)",
+      "overlap_guaranteed": true
+    },
+    "size_85pct_vram": {
+      "name": "size_85pct_vram",
+      "n_scheduled": 30,
+      "n_valid": 0,
+      "n_invalid": 30,
+      "invalid_reasons": {
+        "victim_exit_code_-1": 30
+      },
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        1.0
+      ],
+      "rule_of_three": null,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "nonzero_mean": 0.0,
+      "status": "INCONCLUSIVE (insufficient valid trials: 0/30 valid)",
+      "overlap_guaranteed": false
+    },
+    "delay_10.0s": {
+      "name": "delay_10.0s",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.11351298402718175
+      ],
+      "rule_of_three": 0.1,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "nonzero_mean": 0.0,
+      "status": "NO_LEAK_OBSERVED (Weak Evidence / Low Overlap Prob)",
+      "overlap_guaranteed": false
+    },
+    "delay_0.1s": {
+      "name": "delay_0.1s",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.11351298402718175
+      ],
+      "rule_of_three": 0.1,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "nonzero_mean": 0.0,
+      "status": "NO_LEAK_OBSERVED (Weak Evidence / Low Overlap Prob)",
+      "overlap_guaranteed": false
+    },
+    "alloc_fragmented": {
+      "name": "alloc_fragmented",
+      "n_scheduled": 30,
+      "n_valid": 0,
+      "n_invalid": 30,
+      "invalid_reasons": {
+        "victim_exit_code_-1": 30
+      },
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        1.0
+      ],
+      "rule_of_three": null,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "nonzero_mean": 0.0,
+      "status": "INCONCLUSIVE (insufficient valid trials: 0/30 valid)",
+      "overlap_guaranteed": false
+    },
+    "size_256mib": {
+      "name": "size_256mib",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.11351298402718175
+      ],
+      "rule_of_three": 0.1,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "nonzero_mean": 0.0,
+      "status": "NO_LEAK_OBSERVED (Weak Evidence / Low Overlap Prob)",
+      "overlap_guaranteed": false
+    },
+    "exit_no_destroy": {
+      "name": "exit_no_destroy",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.11351298402718175
+      ],
+      "rule_of_three": 0.1,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "nonzero_mean": 0.0,
+      "status": "NO_LEAK_OBSERVED (Weak Evidence / Low Overlap Prob)",
+      "overlap_guaranteed": false
+    },
+    "probe_backend_torch": {
+      "name": "probe_backend_torch",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.11351298402718175
+      ],
+      "rule_of_three": 0.1,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "nonzero_mean": 0.0,
+      "status": "NO_LEAK_OBSERVED (Weak Evidence / Low Overlap Prob)",
+      "overlap_guaranteed": false
+    },
+    "exit_sigkill": {
+      "name": "exit_sigkill",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.11351298402718175
+      ],
+      "rule_of_three": 0.1,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "nonzero_mean": 0.0,
+      "status": "NO_LEAK_OBSERVED (Weak Evidence / Low Overlap Prob)",
+      "overlap_guaranteed": false
+    },
+    "delay_60.0s": {
+      "name": "delay_60.0s",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.11351298402718175
+      ],
+      "rule_of_three": 0.1,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "nonzero_mean": 0.0,
+      "status": "NO_LEAK_OBSERVED (Weak Evidence / Low Overlap Prob)",
+      "overlap_guaranteed": false
+    },
+    "size_4gib": {
+      "name": "size_4gib",
+      "n_scheduled": 30,
+      "n_valid": 30,
+      "n_invalid": 0,
+      "invalid_reasons": {},
+      "detections": 0,
+      "detection_rate": 0.0,
+      "wilson_ci_95": [
+        0.0,
+        0.11351298402718175
+      ],
+      "rule_of_three": 0.1,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "nonzero_mean": 0.0,
+      "status": "NO_LEAK_OBSERVED (Weak Evidence / Low Overlap Prob)",
+      "overlap_guaranteed": false
+    }
+  },
+  "task4": {
+    "same_size_16mib": {
+      "variant": "same_size_16mib",
+      "n_trials": 30,
+      "ptr_reused_count": 30,
+      "ptr_reused_pct": 100.0,
+      "lr_mean": 1.0,
+      "lr_max": 1.0,
+      "lr_min": 1.0
+    },
+    "same_size_32mib": {
+      "variant": "same_size_32mib",
+      "n_trials": 30,
+      "ptr_reused_count": 30,
+      "ptr_reused_pct": 100.0,
+      "lr_mean": 1.0,
+      "lr_max": 1.0,
+      "lr_min": 1.0
+    },
+    "same_size_64mib": {
+      "variant": "same_size_64mib",
+      "n_trials": 30,
+      "ptr_reused_count": 30,
+      "ptr_reused_pct": 100.0,
+      "lr_mean": 1.0,
+      "lr_max": 1.0,
+      "lr_min": 1.0
+    },
+    "size_mismatch_smaller": {
+      "variant": "size_mismatch_smaller",
+      "n_trials": 30,
+      "ptr_reused_count": 30,
+      "ptr_reused_pct": 100.0,
+      "lr_mean": 1.0,
+      "lr_max": 1.0,
+      "lr_min": 1.0
+    },
+    "size_mismatch_larger": {
+      "variant": "size_mismatch_larger",
+      "n_trials": 30,
+      "ptr_reused_count": 0,
+      "ptr_reused_pct": 0.0,
+      "lr_mean": 0.0,
+      "lr_max": 0.0,
+      "lr_min": 0.0
+    },
+    "allocation_order_lifo_fifo": {
+      "variant": "allocation_order_lifo_fifo",
+      "n_trials": 30,
+      "ptr_reused_count": 30,
+      "ptr_reused_pct": 100.0,
+      "lr_mean": 1.0,
+      "lr_max": 1.0,
+      "lr_min": 1.0
     }
   }
 }
