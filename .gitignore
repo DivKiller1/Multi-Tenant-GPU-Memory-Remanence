@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Local caches and editors
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Third-party benchmark checkouts (clone locally; see external_validation/run_label_blind_agentdojo.py)
+external_validation/sources/
