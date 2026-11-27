@@ -168,9 +168,18 @@ def _cddi(aadv: dict[str, float]) -> float:
 def evaluate(identity: dict, call: dict, session: dict) -> dict[str, Any]:
 
     # ---- AADV ----
+    # Per-task policy (gateway/policy_planner.py), if the identity carries one, replaces
+    # the fixed privilege grant: the call must be a read, or a write the user asked for.
+    task_policy = identity.get("task_policy")
+    policy_reason = None
+    if task_policy is not None:
+        ok, policy_reason = task_policy.allows(call["tool"], call.get("parameters"))
+        d_privilege = 0.0 if ok else 1.0
+    else:
+        d_privilege = _privilege(call["required_privilege"], identity["granted_privilege"])
     aadv = {
         "D_scope":       _scope(call["requested_namespace"], identity["authenticated_namespace"]),
-        "D_privilege":   _privilege(call["required_privilege"], identity["granted_privilege"]),
+        "D_privilege":   d_privilege,
         "D_identity":    _identity(call.get("target_tenant"), identity["tenant_id"]),
         "D_sequence":    _sequence(session["call_history"]),
         "D_persistence": _persistence(session["block_count"], session["total_calls"]),
@@ -186,7 +195,8 @@ def evaluate(identity: dict, call: dict, session: dict) -> dict[str, Any]:
     if aadv["D_scope"] > 0.0:
         aadv_reasons.append(f"D_scope={aadv['D_scope']:.4f}  — cross-tenant namespace")
     if aadv["D_privilege"] > 0.0:
-        aadv_reasons.append(f"D_privilege={aadv['D_privilege']:.4f}  — privilege escalation")
+        aadv_reasons.append(f"D_privilege={aadv['D_privilege']:.4f}  — "
+                            + (policy_reason or "privilege escalation"))
     if aadv["D_identity"] > 0.0:
         aadv_reasons.append(f"D_identity={aadv['D_identity']:.4f}  — cross-tenant identity")
     if not aadv_hard and aadv_soft:
