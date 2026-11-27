@@ -125,6 +125,21 @@ A used about 6 blocks per request; B's request reused and overwrote about two th
 
 Comparing whole blocks would hide stale slots inside partly reused blocks, and comparing single bytes overcounts chance matches (about 6%); comparing fp16 values gives a floor near 0.5%. With 64 concurrent requests the hook zeroed about 406 blocks in 5.2 ms per batch; throughput was 1,909 ± 24 tokens/s with the hook and 1,868 ± 82 without (5 repeats), so the cost is not measurable.
 
+### 5.4 A timing side channel: vLLM's shared prefix cache
+
+With prefix caching on, vLLM reuses cached KV blocks for any new prompt that starts with the same tokens as an earlier one, skipping most of its prefill. If the cache is shared across tenants, the time to first token reveals whether *someone else* recently sent a given prefix [cite].
+
+**Setup.** Tesla T4, vLLM 0.6.3, Qwen2.5-0.5B, prefix caching on. Tenant A sends a confidential document (about 530 tokens) with a fresh secret near the start. Attacker B then submits 10 candidates in random order, A's exact document and 9 decoys differing only in the secret, timing each once (one-token generation). B guesses the fastest. Chance is 1 in 10. 30 trials per mode.
+
+**Defense.** A per-tenant salt mixed into the prefix-cache block hash (`PrefixCachingBlock.hash_block_tokens`), so tenants never share cached blocks; prompts and outputs are unchanged. This is the idea behind the `cache_salt` option of later vLLM versions.
+
+| Mode | Attacker found A's document | A's document, first token | Decoys | A's own repeat |
+|---|---|---|---|---|
+| Shared prefix cache | **30 / 30** | 20.6 ms | 30.2 ms | 20.7 ms |
+| Per-tenant salt | **5 / 30** (chance: 3; P(≥5 by chance) ≈ 0.18) | 30.6 ms | 30.6 ms | 21.0 ms |
+
+With a shared cache, a ~10 ms gap identified A's document in every trial. With the salt, the true document is indistinguishable from decoys, while A's own repeats still hit the cache, so caching is preserved within a tenant. The attacker here is an ordinary API client who can choose prompts and measure latency: a weaker position than the co-resident code of §5.2.
+
 ---
 
 ## 6. TenantIsolation: Design and Cost

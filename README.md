@@ -22,6 +22,7 @@ The project began by assuming that GPU memory leaks between Kubernetes tenants w
 | **Inside an LLM serving loop** (Qwen2.5-0.5B, one process, two tenants) | **Leaks to co-resident code.** A plugin reading an uninitialised buffer recovered the previous tenant's prompt as text in **30/30** trials, also after `torch.cuda.empty_cache()`. Normal generation for the next tenant was unaffected (90/90 bit-identical). **TenantIsolation** (scrub freed memory on each tenant switch) cut leaks to **0/30** at ~1.4 ms per request. | `experiments/inprocess_isolation/` |
 | **Alternative fix: per-tenant memory pools** | **Also 0 leaks** in every test, no per-request zeroing; costs memory instead (+26 MiB per active tenant vs flat 6 MiB with scrubbing). | `tenant_pools.py` |
 | **Inside vLLM's paged KV cache** (Tesla T4, vLLM 0.6.3) | **Persists across requests.** Part of the previous tenant's KV data survived the next tenant's request in **30/30** trials (32% of its blocks); zeroing freed blocks: **0/30**, ~1% throughput cost. Under concurrent batching, ~58% of a finished tenant's KV values remained one step later; a hook in vLLM's block manager cut this to the 0.5% noise floor with no measurable throughput cost and identical outputs. | `experiments/inprocess_isolation/results/vllm_t4/` |
+| **vLLM prefix-cache timing channel** (any API client) | **Shared cache leaks via timing.** An attacker timing 10 candidates identified another tenant's document in **30/30** trials (20.6 vs 30.2 ms). A **per-tenant cache salt** cut this to **5/30** (chance) while each tenant's own cache still works. | `vllm_prefix_timing.py` |
 
 The cross-process result is scoped to the tested driver, kernel and GPU. It is not a claim about all NVIDIA hardware, and certainly not about other vendors (see LeftoverLocals in [`THREAT_MODEL.md`](THREAT_MODEL.md)).
 
@@ -105,7 +106,6 @@ python external_validation/run_label_blind_agentdojo.py --runs-dir <agentdojo>/r
 ## 5. Open Work
 
 1. CUDA MPS: processes sharing one GPU context, between the two measured boundaries.
-2. vLLM prefix caching: cross-tenant timing side channel.
 3. Package TenantIsolation and the vLLM hook as an installable library.
 4. Repeat the in-process tests with a larger model on a datacenter GPU.
 
