@@ -1,5 +1,5 @@
 % ==============================================================================
-% DIAGRAM 4: SEQUENCE DIAGRAMS (DUAL-FLOW)
+% DIAGRAM 4: SEQUENCE DIAGRAMS (4A tenant switch, 4B cross-process audit trial)
 % ==============================================================================
 % Preamble requirements:
 % \usepackage{tikz}
@@ -10,103 +10,64 @@
 \resizebox{\textwidth}{!}{
 \begin{tikzpicture}[
     font=\footnotesize,
-    participant/.style={
-        draw, thick, rectangle, fill=gray!10, minimum width=2.2cm, minimum height=0.8cm, align=center
-    },
-    lifeline/.style={
-        dashed, thick, gray!60
-    },
-    msg/.style={
-        ->, >=Stealth, thick
-    },
-    retmsg/.style={
-        <-, >=Stealth, dashed, thick
-    },
-    selfmsg/.style={
-        ->, >=Stealth, thick
-    },
-    activate/.style={
-        draw, thick, fill=white
-    }
+    obj/.style={draw, thick, rectangle, fill=white, align=center, minimum width=2.6cm, minimum height=0.8cm},
+    life/.style={dashed, gray},
+    msg/.style={-{Stealth}, thick},
+    ret/.style={-{Stealth}, dashed},
+    note/.style={draw, fill=gray!8, align=left, font=\scriptsize, inner sep=3pt},
+    frag/.style={draw, thick, rounded corners=2pt, inner sep=4pt}
 ]
 
-% ==================== SUB-DIAGRAM 4A: POD TRANSITION ====================
-\node[font=\bfseries\normalsize, align=center] (title4A) at (7, 10.5) {4A: Pod Teardown, Verifiable Sanitization, and Tenant B Admission Sequence};
+% =================== 4A: tenant switch ===================
+\node[font=\small\bfseries] at (5.25, 1.3) {(4A) Tenant switch in one serving process};
+\node[obj] (ta) at (0, 0) {Tenant A};
+\node[obj] (srv) at (3.5, 0) {Inference\\Server};
+\node[obj] (iso) at (7, 0) {Tenant\\Isolation};
+\node[obj] (gpu) at (10.5, 0) {Caching Allocator\\/ GPU memory};
+\foreach \n in {ta, srv, iso, gpu} { \draw[life] (\n.south) -- ++(0, -14.4); }
 
-% Participants 4A
-\node[participant] (podA) at (0, 9.6) {Tenant A Pod\\(\texttt{vLLM})};
-\node[participant] (k8s) at (3.5, 9.6) {K8s API\\Server};
-\node[participant] (ctrl) at (7.0, 9.6) {Cross-Plane\\Controller};
-\node[participant] (gate) at (10.5, 9.6) {Admission Gate\\(\texttt{cpsi.py})};
-\node[participant] (gpu) at (14.0, 9.6) {GPU Sanitizer\\(\texttt{cudaMemset})};
-\node[participant] (podB) at (17.5, 9.6) {Tenant B Pod\\(Scheduled)};
+\draw[msg] (0, -1.2) -- node[above] {POST /generate (secret)} (3.5, -1.2);
+\draw[msg] (3.5, -1.9) -- node[above] {allocate KV cache, activations} (10.5, -1.9);
+\draw[ret] (3.5, -2.7) -- node[above] {reply} (0, -2.7);
+\draw[msg] (3.5, -3.4) -- node[above] {free tensors (blocks cached, contents kept)} (10.5, -3.4);
+\draw[msg] (3.5, -4.2) -- node[above] {request end} (7, -4.2);
+\draw[msg] (7, -4.9) -- node[above] {memory\_snapshot()} (10.5, -4.9);
+\draw[ret] (10.5, -5.6) -- node[above] {inactive blocks} (7, -5.6);
+\draw[msg] (7, -6.3) -- node[above] {cudaMemset(addr, 0, size) $\times$ n} (10.5, -6.3);
+\node[frag, fit={(-0.3,-3.9) (10.8,-6.6)}] (optfrag) {};
+\node[note, anchor=north west] at (optfrag.north west) {opt [isolation on]};
 
-% Lifelines 4A
-\draw[lifeline] (podA) -- (0, -0.5);
-\draw[lifeline] (k8s) -- (3.5, -0.5);
-\draw[lifeline] (ctrl) -- (7.0, -0.5);
-\draw[lifeline] (gate) -- (10.5, -0.5);
-\draw[lifeline] (gpu) -- (14.0, -0.5);
-\draw[lifeline] (podB) -- (17.5, -0.5);
+\node[obj] (tb) at (0, -7.6) {Tenant B /\\Plugin};
+\draw[msg] (0.0, -8.8) -- node[above] {POST /generate} (3.5, -8.8);
+\draw[msg] (3.5, -9.6) -- node[above] {plugin: torch.empty (no write)} (10.5, -9.6);
+\draw[ret] (10.5, -10.4) -- node[above] {reused block} (3.5, -10.4);
+\node[note, text width=6.2cm] at (5.25, -11.6) {isolation off: A's prompt decoded as text (30/30)\\isolation on: zeros (0/30); B's reply unchanged};
+\draw[ret] (3.5, -12.8) -- node[above] {reply (bit-identical either way)} (0, -12.8);
 
-% Messages 4A
-\draw[msg] (0, 8.8) -- node[above, font=\scriptsize] {1: Process Exit / SIGKILL} (3.5, 8.8);
-\draw[msg] (3.5, 8.2) -- node[above, font=\scriptsize] {2: Pod Deleted Event} (7.0, 8.2);
-\draw[msg] (7.0, 7.6) -- node[above, font=\scriptsize] {3: GET /session (Telemetry)} (10.5, 7.6);
-\draw[msg] (10.5, 7.0) -- node[above, font=\scriptsize] {4: Compute $CPSI = \max(\text{CDDI, RVS, Budget, LR})$} (10.5, 6.5) -- ++(-0.6, 0) -- ++(0, 0.5) -- (10.5, 7.0);
-\draw[retmsg] (7.0, 5.9) -- node[above, font=\scriptsize] {5: Decision: REQUIRE\_SANITIZATION ($CPSI \ge 0.40$)} (10.5, 5.9);
+% =================== 4B: cross-process audit trial ===================
+\node[font=\small\bfseries] at (19.25, 1.3) {(4B) Cross-process audit trial};
+\node[obj] (orc) at (14, 0) {Orchestrator\\\texttt{run\_matrix}};
+\node[obj] (vic) at (17.5, 0) {Victim\\process};
+\node[obj] (prb) at (21, 0) {Probe\\process};
+\node[obj] (drv) at (24.5, 0) {NVIDIA driver\\/ GPU};
+\foreach \n in {orc, vic, prb, drv} { \draw[life] (\n.south) -- ++(0, -14.4); }
 
-\draw[msg] (7.0, 5.3) -- node[above, font=\scriptsize] {6: Apply Taint: \texttt{gpu-state=dirty:NoSchedule}} (3.5, 5.3);
-\draw[msg] (7.0, 4.7) -- node[above, font=\scriptsize] {7: Dispatch Sanitization Job} (14.0, 4.7);
-\draw[selfmsg] (14.0, 4.1) -- node[right, font=\scriptsize] {8: \texttt{cudaMemset()} zeroes all VRAM pages} (14.0, 3.5);
-\draw[selfmsg] (14.0, 3.2) -- node[right, font=\scriptsize] {9: Streaming Scanner verifies $LR = 0.000000$} (14.0, 2.6);
-\draw[retmsg] (7.0, 2.1) -- node[above, font=\scriptsize] {10: Sanitization Confirmed (LR=0.0)} (14.0, 2.1);
-
-\draw[msg] (7.0, 1.5) -- node[above, font=\scriptsize] {11: Remove Taint (\texttt{gpu-state=clean})} (3.5, 1.5);
-\draw[msg] (3.5, 0.9) -- node[above, font=\scriptsize] {12: Bind GPU Allocation Token} (17.5, 0.9);
-\draw[retmsg] (3.5, 0.2) -- node[above, font=\scriptsize] {13: Tenant B Pod Bound to GPU-0} (17.5, 0.2);
-
-% Divider
-\draw[thick, double, gray!40] (-0.5, -1.0) -- (18.0, -1.0);
-
-% ==================== SUB-DIAGRAM 4B: TOOL INTERCEPTION ====================
-\node[font=\bfseries\normalsize, align=center] (title4B) at (7, -1.8) {4B: MCP Agent Tool-Call Authorization and Output Quarantine Sequence};
-
-% Participants 4B
-\node[participant] (agent) at (0, -2.7) {Autonomous\\AI Agent};
-\node[participant] (gw) at (4.3, -2.7) {Tool Gateway\\(\texttt{tool\_gateway.py})};
-\node[participant] (pe) at (8.6, -2.7) {PERAI Gate\\(\texttt{perai.py})};
-\node[participant] (mcp) at (13.0, -2.7) {MCP Tool\\Server};
-\node[participant] (rvsmod) at (17.2, -2.7) {RVS Analyzer\\(\texttt{rvs.py})};
-
-% Lifelines 4B
-\draw[lifeline] (agent) -- (0, -11.5);
-\draw[lifeline] (gw) -- (4.3, -11.5);
-\draw[lifeline] (pe) -- (8.6, -11.5);
-\draw[lifeline] (mcp) -- (13.0, -11.5);
-\draw[lifeline] (rvsmod) -- (17.2, -11.5);
-
-% Messages 4B
-\draw[msg] (0, -3.5) -- node[above, font=\scriptsize] {1: POST /evaluate (JSON-RPC Call: tool, params, identity)} (4.3, -3.5);
-\draw[selfmsg] (4.3, -4.1) -- node[right, font=\scriptsize] {2: Calculate 6D $AADV$ Vector \& $CDDI$} (4.3, -4.7);
-\draw[selfmsg] (4.3, -4.9) -- node[right, font=\scriptsize] {3: Check Hard Boundaries ($D_{\text{scope}}, D_{\text{priv}}, D_{\text{ident}} = 0$)} (4.3, -5.5);
-
-\draw[msg] (4.3, -5.9) -- node[above, font=\scriptsize] {4: evaluate\_perai(tool, params, budget)} (8.6, -5.9);
-\draw[selfmsg] (8.6, -6.4) -- node[right, font=\scriptsize] {5: Compute $\hat{C} = \text{Base} + \max(P) \times 0.01$} (8.6, -7.0);
-\draw[retmsg] (4.3, -7.4) -- node[above, font=\scriptsize] {6: PERAI Decision: ALLOW ($\hat{C} \le 200$, Budget OK)} (8.6, -7.4);
-
-\draw[msg] (4.3, -8.0) -- node[above, font=\scriptsize] {7: Forward Tool Call via JSON-RPC} (13.0, -8.0);
-\draw[retmsg] (4.3, -8.6) -- node[above, font=\scriptsize] {8: Raw Output Payload Returned} (13.0, -8.6);
-
-\draw[msg] (4.3, -9.2) -- node[above, font=\scriptsize] {9: evaluate\_rvs(output\_payload)} (17.2, -9.2);
-\draw[selfmsg] (17.2, -9.7) -- node[right, font=\scriptsize] {10: Cosine Similarity ($SR$) + 9 Regex ($SSR$)} (17.2, -10.3);
-\draw[retmsg] (4.3, -10.7) -- node[above, font=\scriptsize] {11: RVS Score = 0.42 $\rightarrow$ Trigger QUARANTINE} (17.2, -10.7);
-
-\draw[retmsg] (0, -11.2) -- node[above, font=\scriptsize] {12: HTTP 200: Payload Suppressed (Decision: QUARANTINE)} (4.3, -11.2);
+\draw[msg] (14, -1.2) -- node[above] {spawn (size, exit mode)} (17.5, -1.2);
+\draw[msg] (17.5, -1.9) -- node[above] {cuMemAlloc; write pattern} (24.5, -1.9);
+\draw[ret] (17.5, -2.6) -- node[above] {trial record + .ready} (14, -2.6);
+\draw[msg] (17.5, -3.3) -- node[above] {exit: clean / SIGKILL / no-free} (24.5, -3.3);
+\node[note, text width=3.6cm] at (24.5, -4.4) {driver reclaims pages\\for the next process};
+\draw[msg] (14, -5.6) -- node[above] {spawn after delay (fixed / all-free)} (21, -5.6);
+\draw[msg] (21, -6.4) -- node[above] {cuMemAlloc (uninitialised)} (24.5, -6.4);
+\draw[ret] (24.5, -7.2) -- node[above] {zeroed pages} (21, -7.2);
+\node[note, text width=3.4cm] at (21, -8.6) {scan: stream to host,\\search 64-byte blocks};
+\draw[ret] (21, -10.0) -- node[above] {matches = 0 (420/420 trials)} (14, -10.0);
+\draw[msg] (14, -11.0) -- node[above] {validate\_scanner (controls)} (24.5, -11.0);
+\draw[ret] (24.5, -11.8) -- node[above] {PASS} (14, -11.8);
 
 \end{tikzpicture}
 }
-\caption{System Sequence Diagram: GPU Handover Sanitization Lifecycle and Intercepted Tool Execution}
+\caption{Sequence Diagrams: (A) Tenant Switch With and Without TenantIsolation; (B) Cross-Process Audit Trial}
 \label{fig:sequence_diagrams}
 \par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
 \end{figure}

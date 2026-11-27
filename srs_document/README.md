@@ -2,7 +2,9 @@
 
 This directory contains the publication-grade Software Requirements Specification (SRS) for the university B.Tech Computer Science & Engineering Major Project:
 
-**"Secure Multi-Tenant AI Inference Platform: Mitigating GPU Memory Remanence and Agentic Tool-Call Exploitation in Kubernetes-Orchestrated Environments"**
+**"GPU Tenant Isolation for Multi-Tenant AI Inference: An Isolation-Boundary Study, a Tenant-Isolation Layer, and an Agent Tool-Call Gateway"**
+
+> Revised 2026-11-27: re-specified around the isolation-boundary study and the TenantIsolation layer. The earlier Kubernetes admission-gate / CPSI specification is withdrawn (see the revision history and Appendix C in the document).
 
 - **Repository:** [https://github.com/DivKiller1/Multi-Tenant-GPU-Memory-Remanence](https://github.com/DivKiller1/Multi-Tenant-GPU-Memory-Remanence)
 - **Project Team:** Pranav R Nair, Divyanshu Gaur, Sarthak Kamboj, Raghav Sharma
@@ -14,18 +16,19 @@ This directory contains the publication-grade Software Requirements Specificatio
 
 ```text
 srs_document/
-├── main.tex                 # Master LaTeX document (modular; imports diagrams/)
-├── main_monolithic.tex      # Single-file LaTeX document (all 8 TikZ diagrams inlined)
+├── main.tex                 # Master LaTeX document (modular; imports diagrams/) -- edit this
+├── main_monolithic.tex      # GENERATED single-file version (all 8 diagrams inlined) -- do not edit
+├── build_monolithic.py      # Regenerates main_monolithic.tex and runs static checks
 ├── README.md                # This compilation and usage guide
 └── diagrams/                # Standalone compilable/includable TikZ diagram source files
-    ├── 01_use_case_diagram.tex       # Figure 1: Level-2 Use Case Diagram
-    ├── 02_class_diagram.tex          # Figure 2: System Class Diagram
-    ├── 03_activity_diagram.tex       # Figure 3: Dual-Plane Activity Diagram
-    ├── 04_sequence_diagram.tex       # Figure 4: Dual-Flow Sequence Diagram (4A & 4B)
+    ├── 01_use_case_diagram.tex       # Figure 1: Use Case Diagram
+    ├── 02_class_diagram.tex          # Figure 2: Class Diagram (remlib, isolation, server, gateway)
+    ├── 03_activity_diagram.tex       # Figure 3: Activity Diagram (request with scrub; gateway check)
+    ├── 04_sequence_diagram.tex       # Figure 4: Sequence Diagrams (4A tenant switch, 4B audit trial)
     ├── 05_data_flow_diagram.tex      # Figure 5: Data Flow Diagrams (Level 0 & Level 1)
-    ├── 06_state_diagram.tex          # Figure 6: GPU Memory and Pod State Diagram
+    ├── 06_state_diagram.tex          # Figure 6: GPU Memory Block State Diagram
     ├── 07_collaboration_diagram.tex  # Figure 7: Collaboration / Communication Diagram
-    └── 08_deployment_diagram.tex     # Figure 8: Deployment Diagram (AWS EC2 T4 + k3s)
+    └── 08_deployment_diagram.tex     # Figure 8: Deployment Diagram (laptop, AWS T4, browser)
 ```
 
 ---
@@ -86,14 +89,23 @@ xelatex main.tex  # Second run resolves TOC and figure references
 | **Tables** | 10pt content font size | Enforced via `\fontsize{10}{13}\selectfont` in all tabular environments |
 | **Engine** | pdfLaTeX & XeLaTeX dual compatibility | Handled via `iftex` conditional loading |
 | **Diagrams** | All 8 required diagrams as native TikZ | Implemented in `diagrams/` without third-party dependencies (`pgf-umlcd` / `tikz-uml` avoided) |
-| **Honesty** | Strict empirical truthfulness | Pre-registered T4 $LR=0.000000$ verdict documented; planned modules marked explicitly |
+| **Honesty** | Strict empirical truthfulness | Every number traces to a result file; withdrawn results listed in Appendix C |
 
 ---
 
+## Regenerating the single-file version
+
+```bash
+python srs_document/build_monolithic.py
+```
+
+Edit only `main.tex` and `diagrams/`. The script inlines the diagrams into `main_monolithic.tex` and checks braces, `\begin`/`\end` pairs, references and labels. It does not replace a real compile: build the PDF in Overleaf or with `latexmk` before submitting.
+
 ## Tracing to Codebase Modules
 
-- **Hardware Auditing:** `remlib/allocator.py`, `remlib/scanner.py`, `validate_scanner.py`, `experiments/t4-remanence/`
-- **Semantic Gateway:** `gateway/tool_gateway.py` (AADV/CDDI), `gateway/perai.py` (PERAI), `gateway/rvs.py` (RVS)
-- **Cross-Plane Synthesis:** `gateway/cpsi.py`, `gateway/admission_gate.py`
-- **Cluster Orchestration:** `crossplane/k8s_controller.py`, `deployment/kubernetes/`
-- **Evaluation & Benchmarks:** `evaluation/benchmark_overhead.py` (TTSO), `evaluation/ablation_study.py` (58 unique preventions)
+- **Cross-process audit:** `experiments/t4-remanence/` (`remlib/`, `victim.py`, `probe.py`, `run_matrix.py`, `validate_scanner.py`)
+- **In-process audit:** `experiments/inprocess_isolation/two_tenant_leak.py`, `plugin_leak.py`
+- **TenantIsolation layer:** `experiments/inprocess_isolation/tenant_isolation.py`
+- **Server, benchmarks, demo:** `server.py`, `locustfile.py`, `bench_scrub.py`, `demo.py` (same folder)
+- **Gateway (early stage):** `gateway/tool_gateway.py`, `gateway/perai.py`, `gateway/rvs.py`; evaluation in `external_validation/run_label_blind_agentdojo.py`
+- **Dashboard:** `dashboard/`

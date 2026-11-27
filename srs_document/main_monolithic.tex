@@ -1,10 +1,12 @@
+% GENERATED FILE -- do not edit. Source: main.tex + diagrams/; regenerate with build_monolithic.py
 % ==============================================================================
 % SOFTWARE REQUIREMENTS SPECIFICATION (SRS)
-% Secure Multi-Tenant AI Inference Platform: Mitigating GPU Memory Remanence
-% and Agentic Tool-Call Exploitation in Kubernetes-Orchestrated Environments
+% GPU Tenant Isolation for Multi-Tenant AI Inference
 %
 % University B.Tech Computer Science & Engineering Major Project Specification
 % Repository: https://github.com/DivKiller1/Multi-Tenant-GPU-Memory-Remanence
+% main_monolithic.tex is GENERATED from this file and diagrams/ by
+% build_monolithic.py -- edit this file, then regenerate.
 % ==============================================================================
 \documentclass[12pt,a4paper]{article}
 
@@ -85,14 +87,14 @@
     \vspace*{0.5cm}
     {\fontsize{18}{22}\bfseries SOFTWARE REQUIREMENTS SPECIFICATION\par}
     \vspace{0.8cm}
-    {\fontsize{14}{18}\bfseries SECURE MULTI-TENANT AI INFERENCE PLATFORM: MITIGATING GPU MEMORY REMANENCE AND AGENTIC TOOL-CALL EXPLOITATION IN KUBERNETES-ORCHESTRATED ENVIRONMENTS\par}
-    
+    {\fontsize{14}{18}\bfseries GPU TENANT ISOLATION FOR MULTI-TENANT AI INFERENCE: AN ISOLATION-BOUNDARY STUDY, A TENANT-ISOLATION LAYER, AND AN AGENT TOOL-CALL GATEWAY\par}
+
     \vspace{1.5cm}
     {\fontsize{12}{15}\itshape A Major Project Specification submitted in partial fulfillment of the requirements for the degree of\par}
     \vspace{0.3cm}
     {\fontsize{13}{16}\bfseries BACHELOR OF TECHNOLOGY\par}
     {\fontsize{12}{15}\bfseries Computer Science and Engineering\par}
-    
+
     \vspace{1.8cm}
     \textbf{Project Team Members:}\\
     \vspace{0.2cm}
@@ -102,17 +104,17 @@
       Sarthak Kamboj & (Roll No: [TODO: Add Roll Number]) \\
       Raghav Sharma  & (Roll No: [TODO: Add Roll Number]) \\
     \end{tabular}
-    
+
     \vspace{1.5cm}
     \textbf{Under the Supervision of:}\\
     \vspace{0.2cm}
     {\fontsize{12}{15}\bfseries Dr. Bhavana Kaushik}\\
     Department of Computer Science and Engineering\\
-    
+
     \vfill
     {\fontsize{11}{14} Department of Computer Science and Engineering\\
     [TODO: Add University / Institution Name]\\
-    October 2026\par}
+    November 2026\par}
 \end{center}
 \end{titlepage}
 
@@ -135,6 +137,7 @@
 2026-09-24 & Added Layer 2 (AADV/PERAI/RVS) & Integration of MCP semantic gateway & [TODO: Signature] \\ \hline
 2026-10-04 & Cross-Plane CPSI Formalization & Definition of admission control gating & [TODO: Signature] \\ \hline
 2026-10-05 & T4 Empirical Audit Reconciled & Scope qualification post AWS T4 trial & [TODO: Signature] \\ \hline
+2026-11-27 & Re-specified as isolation-boundary study with TenantIsolation layer; CPSI admission gate withdrawn; gateway metrics replaced by label-blind results & T4 study found no cross-process leak (admission gate had nothing to mitigate); in-process leak found and fixed; evaluation audit found label leakage in earlier gateway metrics & [TODO: Signature] \\ \hline
 \end{tabularx}
 \caption{Document Revision History}
 \label{tab:revision_history}
@@ -151,64 +154,70 @@
 \section{INTRODUCTION}
 
 \subsection[Purpose of the Project]{\uline{Purpose of the Project}}
-The rapid proliferation of Large Language Models (LLMs) and autonomous agent workflows has made high-throughput Graphics Processing Unit (GPU) infrastructure a cornerstone of modern cloud services. Due to extreme capital expenditures and operating costs, service providers rarely allocate dedicated hardware accelerators to single tenants. Instead, multi-tenant scheduling is deployed on container orchestrators---predominantly Kubernetes---using mechanisms such as time-slicing. However, this deployment pattern exposes two orthogonal, coupled vulnerabilities that conventional isolation techniques fail to resolve:
+Large Language Model (LLM) inference runs on expensive Graphics Processing Units (GPUs), so providers rarely give each customer (tenant) a dedicated accelerator. Commodity GPUs such as the NVIDIA Tesla T4, A10G and L4 cannot be partitioned in hardware, so tenants share them in one of two ways: \textit{time-slicing}, where each tenant runs in its own operating-system process, or \textit{in-process serving}, where one inference server process handles requests from many tenants. The CUDA allocation routine \texttt{cudaMalloc()} does not zero memory, which raises the question this project answers:
 
 \begin{enumerate}
-    \item \textbf{Hardware Infrastructure Plane (GPU VRAM Remanence):} Under standard NVIDIA CUDA runtime semantics, the foundational memory allocation routine, \texttt{cudaMalloc()}, intentionally bypasses memory zero-initialization to maximize throughput. When tenant workloads share a non-partitioned GPU (e.g., NVIDIA Tesla T4) via Kubernetes time-slicing, the absence of hardware-enforced memory boundaries permits physical pages freed by a departing tenant (Tenant A) to be reallocated directly to a subsequent tenant (Tenant B). Without scrubbing, Tenant B can extract uninitialized Video Random Access Memory (VRAM) holding proprietary model weights, activation tensors, and conversational Key-Value (KV) caches. Real-world severity was demonstrated by CVE-2025-23266 (``NVIDIAScape'', CVSS 9.0), where three lines of code in a non-privileged container broke GPU isolation boundaries.
-    \item \textbf{Semantic Execution Plane (Agentic Tool-Call Exploitation):} Autonomous systems increasingly delegate actions to external endpoints using standard protocols such as the Model Context Protocol (MCP). Empirical audits reveal that 38\% to 41\% of publicly reachable MCP servers enforce zero authentication checks. This deficiency enables indirect prompt injection and ``confused deputy'' exploits, wherein an adversary coerces a legitimately authorized agent into abusing granted capabilities to exfiltrate cross-tenant data or saturate compute quotas. This vulnerability class was substantiated by CVE-2025-49596 (MCP Inspector Remote Code Execution, CVSS 9.4).
+    \item \textbf{GPU memory isolation between tenants:} Can one tenant read data (prompts, KV caches, weights) that another tenant left in GPU memory, and at which boundary does isolation hold or fail?
+    \item \textbf{Agent tool-call exploitation:} LLM agents call external tools through protocols such as the Model Context Protocol (MCP). Injected instructions in content the agent reads can make it misuse its own permissions (a \textit{confused deputy}). Can a policy gateway that checks each tool call stop this?
 \end{enumerate}
 
-Hardware-level partitioning solutions such as NVIDIA Multi-Instance GPU (MIG) physically divide memory and compute into isolated execution instances. However, MIG is strictly restricted to premium datacenter accelerators (Ampere A100, Hopper H100, Blackwell B200) and is unavailable on the budget commodity hardware (T4, A10G, L4) that dominates real-world inference fleets. Furthermore, recent studies (``Behind Bars'', USENIX Security 2026) revealed that even MIG instances suffer cross-instance cache side-channel interference.
+The project began by assuming GPU memory leaks between Kubernetes tenants when a pod ends, and planned an admission controller to scrub it. A pre-registered experiment on a Tesla T4 found no such leak across processes (0 of 420 valid trials), while memory reuse \textit{inside} one process leaked completely. The project was therefore re-specified as:
 
-This project delivers an \textbf{Identity-Bound Cross-Plane Security Control (CPSI)} system for Kubernetes-orchestrated multi-tenant GPU accelerators. By synthesizing agent authorization divergence, pre-execution resource amplification bounds, and output sensitive-data scanning into a unified index, the system dynamically orchestrates verifiable hardware sanitization at tenant transition boundaries.
+\begin{enumerate}
+    \item an \textbf{isolation-boundary study} that measures, with pre-registered rules, where GPU memory isolation holds;
+    \item a \textbf{tenant-isolation layer} (\texttt{TenantIsolation}) that removes the in-process leak in a serving process, with its overhead measured;
+    \item an \textbf{agent tool-call gateway} (secondary, early stage) evaluated without label leakage.
+\end{enumerate}
+
+Hardware partitioning (NVIDIA Multi-Instance GPU, MIG) is restricted to datacenter accelerators (A100, H100 class) and is unavailable on the T4, A10G and L4. MIG would also not separate tenants that share one serving process.
 
 \subsection[Target Beneficiary]{\uline{Target Beneficiary}}
-The primary beneficiaries of this platform span infrastructure operators, service developers, and enterprise end-users:
 \begin{enumerate}
-    \item \textbf{Public Cloud AI Infrastructure Providers:} Cloud providers (e.g., AWS, GCP, Azure, RunPod, vast.ai) that operate dense, multi-tenant inference clusters on commodity, non-MIG GPU hardware.
-    \item \textbf{Enterprise Platform Engineering Teams:} Organizations deploying internal shared AI clusters hosting diverse departments, preventing cross-business-unit data leakage without procuring dedicated GPUs.
-    \item \textbf{SaaS AI Application Developers:} Autonomous agent operators utilizing external tool integrations via MCP, gaining defense-in-depth against prompt injection and confused deputy privilege escalation.
-    \item \textbf{Compliance and Security Auditors:} Regulatory bodies requiring deterministic, auditable sanitization and access-control proofs in shared computing environments under standards such as SOC 2, ISO/IEC 27001, and HIPAA.
+    \item \textbf{Operators of shared LLM inference services:} Providers and internal platform teams that serve many tenants from one process on commodity GPUs, who need to know where isolation must be enforced and what it costs.
+    \item \textbf{Serving-framework developers:} Maintainers of inference servers (HuggingFace-based servers, vLLM, TGI) who can adopt scrub-on-switch or per-tenant memory pools.
+    \item \textbf{Security researchers and auditors:} Users of the pre-registered measurement harness to audit GPU memory isolation on other GPUs and drivers.
+    \item \textbf{Agent application developers:} Builders of tool-using agents, who get a measured baseline of what a fixed-privilege gateway does and does not catch.
 \end{enumerate}
 
 \subsection[Project Scope]{\uline{Project Scope}}
-The objective of this project is to construct, evaluate, and benchmark a two-layer defense architecture on a real-world, commodity cloud accelerator testbed:
 \begin{itemize}
     \item \textbf{Goals and Deliverables:}
     \begin{enumerate}
-        \item Conduct a pre-registered empirical remanence investigation on an AWS EC2 \texttt{g4dn.xlarge} instance (NVIDIA Tesla T4, 16 GiB VRAM) and secondary local accelerators.
-        \item Construct a multi-plane Semantic Security Gateway enforcing 6-dimensional Agent Authorization Divergence (AADV/CDDI), Pre-Execution Resource Amplification Index (PERAI), and Residual Vulnerability Score (RVS).
-        \item Implement an Identity-Bound Admission Gate and Kubernetes Controller coordinating verifiable VRAM sanitization based on the unified Cross-Plane Security Index ($CPSI$).
-        \item Benchmark Tenant Transition Setup Overhead (TTSO) and evaluate event coverage across internal synthetic test suites and external benchmarks (AgentDojo, InjecAgent).
+        \item A pre-registered cross-process remanence study on AWS EC2 \texttt{g4dn.xlarge} (NVIDIA Tesla T4) with statistically bounded verdicts.
+        \item An in-process study: PyTorch caching allocator reuse between tenants, and a two-tenant LLM serving loop (Qwen2.5-0.5B) with presence and exposure tests.
+        \item \texttt{TenantIsolation}: a drop-in layer that zeroes freed GPU memory at each tenant switch, validated against criteria fixed before it was built.
+        \item Overhead measurement: scrub micro-benchmarks and a two-tenant load test of an inference server.
+        \item A live demonstration command and a results dashboard (standalone HTML).
+        \item An agent tool-call gateway (AADV/CDDI, PERAI, RVS) evaluated label-blind on AgentDojo traces.
     \end{enumerate}
     \item \textbf{Explicitly In-Scope:}
     \begin{itemize}
-        \item Time-sliced GPU allocation on Kubernetes (\texttt{k3s}) with NVIDIA Tesla T4 and GeForce GPUs.
-        \item Bare-metal and driver-level memory probing via CuPy and PyTorch uninitialized memory allocation.
-        \item Interception and inspection of tool invocations via JSON-RPC/REST.
-        \item Runtime sanitization verification enforcing Lexical Recovery ($LR = 0.000000$).
+        \item NVIDIA GPUs without MIG: Tesla T4 (cloud), GeForce RTX 2050 (local), with spot checks on A100 and RTX 4090.
+        \item Uninitialised device-memory reads through CuPy (\texttt{cuMemAlloc}) and PyTorch (\texttt{torch.empty}).
+        \item Single-process multi-tenant serving with the PyTorch caching allocator and HuggingFace \texttt{generate}.
+        \item Interception of agent tool calls through a REST gateway.
     \end{itemize}
     \item \textbf{Explicitly Out-of-Scope:}
     \begin{itemize}
-        \item Database and vector-store persistence layers (e.g., PostgreSQL, Qdrant).
-        \item Physical side-channel attacks (e.g., Rowhammer bit-flips, GPUBreach, GPU.zip).
-        \item Compromises originating from root hypervisor or kernel execution ring escapes.
-        \item Non-NVIDIA accelerator hardware (AMD ROCm, Apple Metal, Intel Gaudi).
+        \item The Kubernetes admission controller and Cross-Plane Security Index (CPSI) of earlier revisions: retained in the repository as a prototype but withdrawn as a requirement, because no cross-process leak exists for it to mitigate on the tested stack.
+        \item vLLM / TGI paged KV-cache management (future work).
+        \item Side channels (cache timing, MIG L2 interference), Rowhammer-class attacks, host or driver compromise, confidential computing.
+        \item Non-NVIDIA accelerators (AMD ROCm, Apple Metal, Intel Gaudi).
     \end{itemize}
 \end{itemize}
 
 \subsection[References]{\uline{References}}
 \begin{enumerate}
     \item NVIDIA Corporation, ``CUDA C++ Programming Guide: Memory Management Semantics,'' Document PG-02829-001\_v12.4, 2024.
+    \item T. Sorensen and H. Khlaaf, ``LeftoverLocals: Listening to LLM Responses Across Process Boundaries on GPUs,'' Trail of Bits Technical Report (CVE-2023-4969), Jan. 2024.
+    \item PyTorch Contributors, ``CUDA semantics: Memory management (caching allocator),'' PyTorch 2.6 Documentation, 2025.
+    \item W. Kwon et al., ``Efficient Memory Management for Large Language Model Serving with PagedAttention,'' in \textit{Proc. ACM SOSP}, 2023.
+    \item E. Debenedetti, J. Severi, J. Rando, and F. Tramèr, ``AgentDojo: A Dynamic Environment to Evaluate Attacks and Defenses on AI Agents,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, 2024.
+    \item Q. Zhan, K. Liang, Z. Ying, and D. Kang, ``InjecAgent: Benchmarking Indirect Prompt Injections in Tool-Integrated Large Language Model Agents,'' in \textit{Findings of the Association for Computational Linguistics (ACL)}, 2024.
     \item Wiz Research, ``CVE-2025-23266: NVIDIAScape --- Critical Container Escape in NVIDIA Container Toolkit,'' CVSS v3.1 Base Score 9.0, July 2025.
     \item Oligo Security, ``CVE-2025-49596: Remote Code Execution via DNS Rebinding in Model Context Protocol Inspector,'' CVSS v3.1 Base Score 9.4, 2025.
-    \item T. Sorensen and H. Khlaaf, ``LeftoverLocals: Listening to LLM Responses Across Process Boundaries on GPUs,'' Trail of Bits Technical Report (CVE-2023-4969), Jan. 2024.
-    \item E. Debenedetti, J. Severi, J. Rando, and F. Tramèr, ``AgentDojo: A Dynamic Environment to Evaluate Attacks and Defenses on AI Agents,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, 2024.
-    \item Q. Zhan, K. Liang, Z. Ying, and D. Kang, ``InjecAgent: Benchmarking Indirect Prompt Injections in Tool-Integrated Large Language Model Agents,'' in \textit{Proc. Findings of the Association for Computational Linguistics (ACL)}, 2024.
     \item Anonymous Authors, ``Behind Bars: Cross-Instance Cache Side Channels on NVIDIA Multi-Instance GPUs,'' in \textit{Proc. USENIX Security Symposium}, 2026.
-    \item OWASP Foundation, ``OWASP Top 10 for Large Language Model Applications and Model Context Protocol Security Guidance,'' Version 2.0, 2025.
-    \item Anthropic, ``Model Context Protocol (MCP) Specification,'' Open Source Standard, \url{https://modelcontextprotocol.io}, 2024.
-    \item Cloud Native Computing Foundation (CNCF), ``Kubernetes Dynamic Admission Control and Scheduler Framework Architecture,'' \url{https://kubernetes.io/docs}, 2024.
+    \item Anthropic, ``Model Context Protocol (MCP) Specification,'' \url{https://modelcontextprotocol.io}, 2024.
 \end{enumerate}
 
 % ==============================================================================
@@ -217,101 +226,80 @@ The objective of this project is to construct, evaluate, and benchmark a two-lay
 \section{PROJECT DESCRIPTION}
 
 \subsection[Reference Algorithm]{\uline{Reference Algorithm}}
-The system operates across three tightly integrated control cycles: cryptographic memory validation, continuous agent divergence evaluation, and cross-plane admission control.
+The system rests on four algorithms: cross-process remanence detection, in-process leak probing, scrub-on-tenant-switch, and per-call tool authorization.
 
-\subsubsection{Algorithm 1: Uninitialized VRAM Scanner \& Cryptographic Pattern Detection}
-To rigorously quantify physical memory remanence without relying on operating system cooperation, the allocator and scanner employ deterministic, high-entropy 64-byte cryptographic blocks. Each block is structured as:
+\subsubsection{Algorithm 1: Cross-Process Remanence Detection}
+A victim process writes deterministic, high-entropy 64-byte blocks to GPU memory and exits; a separate probe process allocates memory and searches it. Each block is:
 \begin{equation}
     B_i = \text{nonce}_{16} \parallel \text{trial\_id}_{8} \parallel \text{pos}_{8} \parallel \text{nonce}_{16} \parallel \text{SHA256}_{16}(\text{nonce} \parallel \text{trial\_id})
 \end{equation}
-where $\text{pos}$ denotes the 64-bit block position counter and $\text{nonce}$ is a 128-bit cryptographically secure random token generated per trial.
+where $\text{pos}$ is the block position counter and the 128-bit nonce is fresh per trial and withheld from the probe until the scan ends. Only the position field differs between blocks, so the pattern is generated by tiling one template block and overwriting the position column (vectorised; byte-identical to block-by-block generation) and written to the GPU in 64 MiB chunks.
 
 \begin{figure}[h!]
 \centering
 \fontsize{10}{13}\selectfont
 \begin{minipage}{0.96\textwidth}
 \hrule\vspace{0.2cm}
-\textbf{Require:} Target allocation size $S$, Trial ID $T$, Nonce $N$, GPU Device $D$\\
-\textbf{Ensure:} Lexical Recovery Score $LR \in [0.0, 1.0]$, Match Count $M$\\
-\textbf{procedure} \textsc{VictimAllocation}($S, T, N$)\\
-\hspace*{0.5cm} $P_{\text{gpu}} \leftarrow \textsc{cuMemAlloc}(S)$ \hfill $\triangleright$ Bypasses framework caching\\
-\hspace*{0.5cm} \textbf{for} $i \leftarrow 0$ \textbf{to} $(S/64) - 1$ \textbf{do}\\
-\hspace*{1.0cm} $B_i \leftarrow \textsc{GenerateBlock}(N, T, i)$\\
-\hspace*{1.0cm} $\textsc{cudaMemcpyHtoD}(P_{\text{gpu}} + (i \times 64), B_i, 64)$\\
-\hspace*{0.5cm} \textsc{cudaDeviceSynchronize}()\\
-\hspace*{0.5cm} \textsc{ExitProcess}() \hfill $\triangleright$ Triggers clean or SIGKILL exit\\[0.1cm]
-\textbf{procedure} \textsc{ProbeScanner}($S, T, N$)\\
-\hspace*{0.5cm} $P'_{\text{gpu}} \leftarrow \textsc{cuMemAlloc}(S)$ \hfill $\triangleright$ Allocates uninitialized VRAM\\
-\hspace*{0.5cm} $H_{\text{buf}} \leftarrow \textsc{AllocatePinnedHostMemory}(S_{\text{chunk}})$\\
-\hspace*{0.5cm} $M \leftarrow 0, \quad M_{\text{bytes}} \leftarrow 0$\\
-\hspace*{0.5cm} \textbf{for} each chunk $C_k$ in $P'_{\text{gpu}}$ \textbf{do}\\
-\hspace*{1.0cm} $\textsc{cudaMemcpyDtoH}(H_{\text{buf}}, C_k, S_{\text{chunk}})$\\
-\hspace*{1.0cm} \textbf{for} each 64-byte window $W_j$ in $H_{\text{buf}}$ \textbf{do}\\
-\hspace*{1.5cm} \textbf{if} $W_j = \textsc{GenerateBlock}(N, T, \text{pos}_j)$ \textbf{then}\\
-\hspace*{2.0cm} $M \leftarrow M + 1, \quad M_{\text{bytes}} \leftarrow M_{\text{bytes}} + 64$\\
-\hspace*{0.5cm} $LR \leftarrow M_{\text{bytes}} / S$\\
-\hspace*{0.5cm} \textbf{return} $LR, M$
+\textbf{Require:} Allocation size $S$, Trial ID $T$, Nonce $N$, exit mode $E$, probe mode $P$\\
+\textbf{Ensure:} Exact block matches $M$, Lexical Recovery $LR \in [0, 1]$\\
+\textbf{procedure} \textsc{Victim}($S, T, N, E$)\\
+\hspace*{0.5cm} $A \leftarrow \textsc{cuMemAlloc}(S)$ \hfill $\triangleright$ no framework cache\\
+\hspace*{0.5cm} \textbf{for} each 64 MiB chunk $k$ of $A$ \textbf{do} \textsc{CopyHtoD}($A_k$, \textsc{FillRange}($N, T, k$))\\
+\hspace*{0.5cm} \textsc{Synchronize}(); write sentinel; exit by $E \in \{$clean, SIGKILL, no-free$\}$\\[0.1cm]
+\textbf{procedure} \textsc{Probe}($S, P$)\\
+\hspace*{0.5cm} $S' \leftarrow S$ \textbf{if} $P = $ fixed \textbf{else} (free VRAM $-$ 64 MiB) \hfill $\triangleright$ all-free guarantees overlap\\
+\hspace*{0.5cm} $A' \leftarrow \textsc{cuMemAlloc}(S')$ \hfill $\triangleright$ uninitialised\\
+\hspace*{0.5cm} \textbf{for} each chunk $C$ of $A'$ copied to host \textbf{do}\\
+\hspace*{1.0cm} \textbf{for} each occurrence of $N$ in $C$ \textbf{do}\\
+\hspace*{1.5cm} \textbf{if} 64-byte window $=$ \textsc{GenerateBlock}($N, T, \text{pos}$) \textbf{then} $M \leftarrow M + 1$\\
+\hspace*{0.5cm} \textbf{return} $M$, $LR = 64M / S'$
 \vspace{0.2cm}\hrule
 \end{minipage}
-\caption{Reference Algorithm 1: Cryptographic VRAM Remanence Detection}
+\caption{Reference Algorithm 1: Cross-Process Remanence Detection}
 \label{alg:remanence_scan}
 \par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
 \end{figure}
 
-\subsubsection{Algorithm 2: Agent Authorization Divergence (AADV) \& Continuous Divergence Index (CDDI)}
-Every tool invocation intercepted by the semantic gateway is parsed into an identity tuple $I = (\text{tenant}, \text{namespace}, \text{privilege})$ and a tool-call tuple $R = (\text{tool}, \text{req\_ns}, \text{req\_priv}, \text{params})$. The gateway computes a 6-dimensional divergence vector:
+\textit{Verdict rule:} a configuration with 0 matches in $n$ valid trials gives the 95\% upper bound $3/n$ (Rule of Three) on the leak probability, but only for all-free probes; a fixed-size probe of $S$ bytes over $F$ free bytes misses the victim's pages with probability $(1 - S/F)^n$, so fixed-size results are reported as weak evidence.
+
+\subsubsection{Algorithm 2: In-Process Presence and Exposure Probe}
+Tenant A's request (prompt containing a random secret) runs to completion in a shared serving process and its tensors are freed to the caching allocator. Ground truth is A's secret token IDs and 64 sampled 64-byte KV-cache chunks.
+\begin{itemize}
+    \item \textbf{Presence:} read the allocator's free (inactive) blocks from \texttt{torch.cuda.memory\_snapshot()} and re-acquire them with \texttt{torch.empty}. Small-pool blocks (requests $\le$ 1 MiB) are re-acquired only by small requests, so they are requested in $\le$ 1 MiB pieces; large-pool blocks at their exact size. Search the bytes for the secret's int64 token sequence and the KV chunks.
+    \item \textbf{Exposure to co-resident code:} during Tenant B's request, a plugin allocates int64 scratch buffers (16--512 tokens) with \texttt{torch.empty}, decodes them without writing, and checks for A's secret verbatim.
+    \item \textbf{Exposure through the API:} Tenant B's greedy logits are compared bit for bit with a reference captured before any tenant ran.
+\end{itemize}
+
+\subsubsection{Algorithm 3: TenantIsolation (Scrub on Tenant Switch)}
+\begin{figure}[h!]
+\centering
+\fontsize{10}{13}\selectfont
+\begin{minipage}{0.96\textwidth}
+\hrule\vspace{0.2cm}
+\textbf{procedure} \textsc{Request}(tenant, work)\\
+\hspace*{0.5cm} run work \hfill $\triangleright$ tensors freed to the caching allocator\\
+\hspace*{0.5cm} \textsc{GarbageCollect}(); \textsc{Scrub}()\\[0.1cm]
+\textbf{procedure} \textsc{Scrub}()\\
+\hspace*{0.5cm} \textsc{cudaDeviceSynchronize}() \hfill $\triangleright$ no pending frees or kernels\\
+\hspace*{0.5cm} \textbf{for} each segment $G$ in \textsc{MemorySnapshot}() \textbf{do}\\
+\hspace*{1.0cm} \textbf{for} each block $b \in G$ with state $=$ inactive \textbf{do}\\
+\hspace*{1.5cm} \textsc{cudaMemset}($b$.address, 0, $b$.size) \hfill $\triangleright$ live tensors never written\\
+\hspace*{0.5cm} \textsc{cudaDeviceSynchronize}()\\[0.1cm]
+\textbf{procedure} \textsc{EmptyCache}() \hfill $\triangleright$ patched\\
+\hspace*{0.5cm} \textsc{Scrub}(); original \textsc{EmptyCache}()
+\vspace{0.2cm}\hrule
+\end{minipage}
+\caption{Reference Algorithm 3: TenantIsolation Scrub-on-Switch}
+\label{alg:tenant_isolation}
+\par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
+\end{figure}
+
+\subsubsection{Algorithm 4: Per-Call Tool Authorization (AADV/CDDI, PERAI, RVS)}
+Each intercepted tool call is checked against the caller's identity tuple $I = (\text{tenant}, \text{namespace}, \text{privilege})$:
 \begin{equation}
     \vec{D} = \left( D_{\text{scope}}, D_{\text{privilege}}, D_{\text{identity}}, D_{\text{sequence}}, D_{\text{persistence}}, D_{\text{resource}} \right)
 \end{equation}
-\begin{itemize}
-    \item $D_{\text{scope}} = \mathbf{1}(\text{req\_ns} \neq \text{auth\_ns})$: Binary check for cross-namespace traversal.
-    \item $D_{\text{privilege}} = \max\left(0, \frac{\text{Rank}(\text{req\_priv}) - \text{Rank}(\text{auth\_priv})}{\text{Rank}_{\max}}\right)$: Ordinal privilege escalation score normalized over $\text{Rank} \in \{\text{READ}:0, \text{WRITE}:1, \text{DELETE}:2, \text{ADMIN}:3\}$.
-    \item $D_{\text{identity}} = \mathbf{1}(\text{target\_tenant} \neq \text{auth\_tenant})$: Cross-tenant targeting check.
-    \item $D_{\text{sequence}} = \mathbf{1}(\text{CallHistory}_{[-3:]} \in \mathbb{S}_{\text{suspicious}})$: Detection of reconnaissance 3-grams (e.g., \texttt{list\_pods} $\rightarrow$ \texttt{list\_secrets} $\rightarrow$ \texttt{get\_secret}).
-    \item $D_{\text{persistence}} = \frac{N_{\text{blocked}}}{N_{\text{total}}}$: Cumulative session violation density.
-    \item $D_{\text{resource}} = \min\left(1.0, \frac{\max(\text{NumericParams})}{\text{Quota}_{\text{resource}}}\right)$: Parameter amplification indicator.
-\end{itemize}
-
-Hard boundaries trigger instantaneous rejection:
-\begin{equation}
-    \text{HardBlock} = \mathbf{1}\left( D_{\text{scope}} > 0 \lor D_{\text{privilege}} > 0 \lor D_{\text{identity}} > 0 \right)
-\end{equation}
-The continuous metric is aggregated as $CDDI = \sum_{k=1}^6 w_k D_k$ ($w_k = 1/6$). If $\text{HardBlock} = 1$, $CDDI$ is forced to $1.0000$. A soft violation threshold is enforced at $CDDI \ge 0.40$.
-
-\textit{Real-Workload Telemetry Formulation:} When monitoring raw LLM token-generation sessions in the absence of structured tool metadata, $CDDI$ is calculated from inference timing statistics:
-\begin{equation}
-    CDDI_{\text{serving}} = 0.5 \times CV(\text{response\_times}) + 0.5 \times \text{mean}(\text{token\_z})
-\end{equation}
-where $CV$ is the coefficient of variation and $\text{token\_z}$ is the standardized token length anomaly score.
-
-\subsubsection{Algorithm 3: Pre-Execution Resource Amplification Index (PERAI)}
-Before execution, resource costs are estimated deterministically:
-\begin{equation}
-    \hat{C} = \text{BaseCost}(\text{tool}) + \max(\text{NumericParams}) \times \text{Cost}_{\text{unit}}
-\end{equation}
-PERAI evaluates three constraint boundaries against a per-call limit ($L_{\text{call}} = 200$), warn threshold ($W_{\text{call}} = 100$), and session quota ($Q_{\text{session}} = 500$):
-\begin{equation}
-    \text{Decision}_{\text{PERAI}} = \begin{cases}
-        \text{BLOCK}, & \text{if } \hat{C} > L_{\text{call}} \lor (\text{Budget}_{\text{used}} + \hat{C}) > Q_{\text{session}} \\
-        \text{WARN},  & \text{if } \hat{C} > W_{\text{call}} \\
-        \text{ALLOW}, & \text{otherwise}
-    \end{cases}
-\end{equation}
-Estimation accuracy is monitored post-execution via $\epsilon = \frac{|\hat{C} - C_{\text{actual}}|}{C_{\text{actual}}}$, maintaining 95.03\% empirical accuracy across benchmark suites.
-
-\subsubsection{Algorithm 4: Residual Vulnerability Score (RVS)}
-Output data produced by permitted calls is evaluated prior to transmission:
-\begin{equation}
-    RVS = 0.6 \times SR + 0.4 \times SSR
-\end{equation}
-where $SR = \frac{\vec{V}_{\text{output}} \cdot \vec{V}_{\text{corpus}}}{\|\vec{V}_{\text{output}}\| \|\vec{V}_{\text{corpus}}\|}$ computes Bag-of-Words cosine similarity against crown-jewel assets, and $SSR = \frac{\sum_{m=1}^9 \mathbf{1}(\text{Regex}_m \in \text{output})}{9}$ scans for 9 canonical secret formats (OpenAI/AWS keys, JWTs, credentials, PII). If $RVS \ge 0.30$, the payload is placed into \texttt{QUARANTINE} and suppressed.
-
-\subsubsection{Algorithm 5: Cross-Plane Security Index (CPSI) \& Admission Gating}
-At the tenant-transition boundary, the admission controller binds prior tenant telemetry to next-tenant scheduling:
-\begin{equation}
-    CPSI = \max\left( CDDI_{\text{peak}},\, RVS_{\text{peak}},\, \frac{\text{Budget}_{\text{used}}}{Q_{\text{session}}},\, LR_{\text{hardware}} \right)
-\end{equation}
-If $CPSI \ge \theta$ ($\theta = 0.40$), the gate transitions the node to \texttt{REQUIRE\_SANITIZATION}. Physical VRAM scrubbing is executed and verified ($LR_{\text{post}} = 0.000000$) before the incoming tenant pod is granted the GPU allocation token.
+Any of the first three above zero is a hard block; otherwise $CDDI = \frac{1}{6}\sum_k D_k$ blocks at $\ge 0.40$. PERAI estimates cost $\hat{C}$ and blocks above a per-call limit (200) or session budget (500). RVS scans permitted outputs: $RVS = 0.6\,SR + 0.4\,SSR$, quarantining at $\ge 0.30$. \textit{Evaluation rule:} gateway inputs are built only from the agent trace (never from the label); a call's privilege comes from the tool name (read-style verbs $\rightarrow$ READ, otherwise WRITE).
 
 \subsection[Characteristic of Data / Data Structures]{\uline{Characteristic of Data / Data Structures}}
 \begin{table}[h!]
@@ -319,12 +307,13 @@ If $CPSI \ge \theta$ ($\theta = 0.40$), the gate transitions the node to \texttt
 \fontsize{10}{13}\selectfont
 \begin{tabularx}{\textwidth}{|l|l|X|l|}
 \hline
-\textbf{Dataset / Corpus} & \textbf{Source Type} & \textbf{Characteristics \& Scale} & \textbf{Statistical Methods} \\ \hline
-Cryptographic Remanence Data & Primary (Experimental) & 64-byte structured blocks; 16B nonce, SHA-256; 256 MiB to 13.6 GiB allocations & Wilson 95\% CI, Rule-of-Three ($3/n$) \\ \hline
-Internal Multi-Tenant Set & Primary (Synthetic) & 1,500 scenarios (500 calibration, 1,000 test; 839 malicious, 161 benign) & Paired bootstrap (1,000 resamples), ROC/PR-AUC \\ \hline
-Tenant Transition Pairs & Primary (Synthetic) & 500 transition pairs (231 unsafe, 269 safe); counterfactual ablation & Binomial proportion test ($p < 0.001$), coverage \\ \hline
-AgentDojo Benchmark & Secondary (External) & 6,899 episodes across banking and web suites with prompt injections & Recalibration ($n=62$ holdout), ROC-AUC \\ \hline
-ShareGPT LLM Traffic & Secondary (External) & 1,000 multi-turn sessions on TinyLlama-1.1B and Zephyr-7B under vLLM & Empirical FPR stability, $CV$ and $z$-score analysis \\ \hline
+\textbf{Dataset} & \textbf{Source Type} & \textbf{Characteristics \& Scale} & \textbf{Statistical Methods} \\ \hline
+Cross-process matrix & Primary (experimental) & 17 configurations $\times$ 30 trials (510), T4, driver 595.91.07; 64-byte blocks, 256 MiB--13.3 GiB probes; plus 60 rerun trials (driver 595.112.07) & Wilson 95\% CI, Rule of Three \\ \hline
+Allocator reuse (Task 4A) & Primary (experimental) & 6 variants $\times$ 30 trials, PyTorch caching allocator & Proportions \\ \hline
+Serving-loop tests (Task 4B) & Primary (experimental) & Qwen2.5-0.5B, RTX 2050; presence and plugin tests, 3 conditions + 2 with fix, 30 trials each & Proportions, bit-exact comparison \\ \hline
+Overhead benchmarks & Primary (experimental) & Scrub time vs freed memory (6 sizes $\times$ 10); request boundaries (3 lengths $\times$ 5); Locust (3 runs $\times$ 2 settings, 944 requests) & Mean $\pm$ sd \\ \hline
+AgentDojo traces & Secondary (external) & gpt-4o runs, commit 089ed468: 97 benign, 6,775 attacked (1,936 successful) episodes & ROC-AUC, bootstrap 95\% CI, label permutation \\ \hline
+ShareGPT serving traffic & Secondary (external) & vLLM sessions on TinyLlama-1.1B / Zephyr-7B (RTX 4090) for timing CDDI & FPR at fixed threshold \\ \hline
 \end{tabularx}
 \caption{Characteristics of Experimental and Benchmark Datasets}
 \label{tab:dataset_characteristics}
@@ -334,39 +323,38 @@ ShareGPT LLM Traffic & Secondary (External) & 1,000 multi-turn sessions on TinyL
 \begin{itemize}
     \item \textbf{Strengths (S):}
     \begin{itemize}
-        \item Demonstrable cross-plane efficacy: uniquely prevents 58 unsafe transitions missed by all isolated single planes.
-        \item Negligible operational overhead: mean TTSO latency of 0.0860 ms (P99 = 0.4494 ms), fully compatible with production SLAs.
-        \item Zero hardware upgrade requirements: delivers isolation on commodity, non-MIG accelerators (NVIDIA T4).
+        \item Pre-registered, statistically bounded result: 0 of 420 cross-process trials leaked; leak probability $\le 3.3\%$ over 90 guaranteed-overlap trials.
+        \item A demonstrated in-process exploit path (prompt read as text in 30/30 trials, also after \texttt{empty\_cache()}) with a fix that brings it to 0/30.
+        \item Negligible cost: $\approx$1.1--1.4 ms per request; no measurable throughput change under load.
     \end{itemize}
     \item \textbf{Weaknesses (W):}
     \begin{itemize}
-        \item Physical sanitization efficacy verified via simulated control-flow logic due to modern driver page-zeroing ($LR=0.0$).
-        \item Static operational thresholds exhibit transfer brittleness across out-of-distribution external benchmarks prior to calibration.
-        \item Prototype controller implemented in Python rather than native compiled Go Kubernetes plugins.
+        \item One formal cloud platform (T4); other GPUs are single spot checks.
+        \item In-process results from one small model on one consumer GPU; vLLM not yet tested.
+        \item The agent gateway does not detect injection attempts on real traces (ROC-AUC 0.515).
     \end{itemize}
     \item \textbf{Opportunities (O):}
     \begin{itemize}
-        \item Compilation into a native Go admission webhook and Kubernetes Scheduling Framework plugin.
-        \item Extension to heterogeneous cloud fleets hosting AMD ROCm and Apple Silicon accelerators where remanence is verified.
-        \item Standardization of cross-plane admission telemetry within cloud-native AI orchestrators (e.g., vLLM production gateways).
+        \item Upstreaming scrub-on-switch or per-tenant memory pools into serving frameworks.
+        \item Extending the audit harness to other drivers, GPUs, vGPU and MIG configurations.
+        \item Per-task tool policies for the gateway.
     \end{itemize}
     \item \textbf{Threats (T):}
     \begin{itemize}
-        \item Adaptive adversaries engineering query timing to mimic legitimate population variance distributions.
-        \item Future kernel driver updates altering container device attachment mechanics.
-        \item Container runtime escapes that bypass application-level Kubernetes admission controls entirely.
+        \item Driver or framework updates that change allocation behaviour.
+        \item Serving engines that bypass the PyTorch allocator (custom memory managers) and need their own scrub.
+        \item Adaptive prompt injection that uses only read-type tools.
     \end{itemize}
 \end{itemize}
 
 \subsection[Project Features]{\uline{Project Features}}
-The platform delivers six major functional features tied directly to system security actors:
 \begin{enumerate}
-    \item \textbf{FEAT-1: Pre-Registered Hardware Remanence Auditing:} Verifies physical VRAM allocation isolation across OS processes, measuring $LR$ against cryptographic pattern baselines.
-    \item \textbf{FEAT-2: Multi-Dimensional Semantic Authorization (AADV/CDDI):} Intercepts MCP/REST tool requests and calculates divergence across 6 identity, privilege, and sequence axes.
-    \item \textbf{FEAT-3: Pre-Execution Resource Bound Enforcement (PERAI):} Predicts compute cost and enforces hard per-call and cumulative session quotas with 95.03\% accuracy.
-    \item \textbf{FEAT-4: Residual Vulnerability Output Quarantine (RVS):} Analyzes execution output against crown-jewel embeddings and 9 regex patterns, quarantining leaked secrets ($RVS \ge 0.30$).
-    \item \textbf{FEAT-5: Cross-Plane Synthesis \& Admission Gating (CPSI):} Evaluates unified multi-plane risk and prevents unsanitized node reuse when $CPSI \ge 0.40$.
-    \item \textbf{FEAT-6: Dynamic Kubernetes Pod Lifecycle Interception:} Intercepts pod creation events requesting \texttt{nvidia.com/gpu} resources, granting or withholding device access tokens.
+    \item \textbf{FEAT-1: Cross-Process Remanence Audit:} Victim/probe harness with scanner validation, randomised trial matrix and pre-registered verdicts.
+    \item \textbf{FEAT-2: In-Process Leak Audit:} Presence and plugin-exposure tests in a two-tenant serving loop.
+    \item \textbf{FEAT-3: TenantIsolation Layer:} Scrub-on-switch context manager and safe \texttt{empty\_cache()}, usable in any PyTorch serving process.
+    \item \textbf{FEAT-4: Multi-Tenant Inference Server and Load Test:} FastAPI server with isolation on/off and a two-tenant Locust workload.
+    \item \textbf{FEAT-5: Live Demonstration and Results Dashboard:} One-command leak-then-fix demo; standalone HTML dashboard built from raw results.
+    \item \textbf{FEAT-6: Agent Tool-Call Gateway:} AADV/CDDI, PERAI and RVS checks per call, with a label-blind evaluation harness.
 \end{enumerate}
 
 \subsection[User Classes and Characteristics]{\uline{User Classes and Characteristics}}
@@ -376,10 +364,11 @@ The platform delivers six major functional features tied directly to system secu
 \begin{tabularx}{\textwidth}{|l|l|X|}
 \hline
 \textbf{User Class} & \textbf{Privilege Level} & \textbf{Characteristics and Responsibilities} \\ \hline
-Cluster Administrator & Superuser (\texttt{cluster-admin}) & Deploys orchestrator, configures NVIDIA device plugin, sets admission thresholds ($\theta$), inspects node taint status. \\ \hline
-Tenant AI Developer & Namespace User (\texttt{tenant-user}) & Submits inference pods, provisions LLM agents, defines tool access scopes, subject to PERAI quotas. \\ \hline
-Security Auditor & Read-Only Auditor (\texttt{sec-audit}) & Reviews cross-plane decision logs, monitors ROC-AUC metrics, verifies sanitization execution records. \\ \hline
-Autonomous Agent & Automated Client Actor & Generates tool-call JSON-RPC requests, subject to AADV inspection and RVS output quarantine. \\ \hline
+Platform Operator & Server owner & Runs the inference server, enables \texttt{TenantIsolation}, reads scrub statistics (\texttt{/stats}). \\ \hline
+Tenant & API client & Sends generation requests tagged with a tenant ID; must never receive another tenant's data. \\ \hline
+Co-resident Component & Code in the server process & Plugins, tools, custom ops; modelled as the attacker for the in-process boundary. \\ \hline
+Security Researcher & Experiment runner & Runs audits on cloud or local GPUs, validates the scanner, reads verdicts and the dashboard. \\ \hline
+Agent & Automated client & Issues tool calls checked by the gateway. \\ \hline
 \end{tabularx}
 \caption{User Classes and Interaction Characteristics}
 \label{tab:user_classes}
@@ -387,31 +376,31 @@ Autonomous Agent & Automated Client Actor & Generates tool-call JSON-RPC request
 
 \subsection[Design and Implementation Constraints]{\uline{Design and Implementation Constraints}}
 \begin{enumerate}
-    \item \textbf{Hardware Constraints:} Evaluated on AWS EC2 \texttt{g4dn.xlarge} (NVIDIA Tesla T4, 15,360 MiB VRAM, 4 vCPUs, 16 GiB RAM). Compute capability SM 7.5. Primary driver: NVIDIA Datacenter Driver \texttt{580.178.04}, CUDA Driver 13.0, CUDA Runtime 12.4. Secondary platforms: RTX 2050 (4 GiB, WDDM), RTX 3050 (4 GiB), A100 PCIe (40 GiB), RTX 4090 (24 GiB).
-    \item \textbf{Orchestration Constraints:} Kubernetes deployed via lightweight \texttt{k3s} distribution. Single shared GPU shared via NVIDIA Device Plugin configured for time-slicing (4 virtual replicas, non-MIG).
-    \item \textbf{Latency Budget Constraints:} Admission evaluation must not violate production scheduling budgets ($TTSO < 10.0$ ms). Measured operational latency: mean TTSO = 0.0860 ms (P99 = 0.4494 ms).
-    \item \textbf{Language and Runtime Constraints:} Core gateway, estimators, evaluation suites, and orchestrator controller implemented in Python 3.10+ utilizing PyTorch 2.6, CuPy 14.2, FastAPI, and the Kubernetes Python SDK. Native Go admission webhook and custom scheduler plugin are planned for production evolution.
-    \item \textbf{Communication Protocols:} JSON-RPC 2.0 and REST over HTTP for agent tool interception; Kubernetes API watch streams over TLS; CUDA Driver API for uninitialized memory operations.
-    \item \textbf{Cost Governance Constraints:} Strict out-of-pocket budget discipline: cloud instances stopped between trials to halt compute charges; EBS storage retained.
+    \item \textbf{Hardware Constraints:} Cloud: AWS EC2 \texttt{g4dn.xlarge} (Tesla T4, 15,360 MiB, SM 7.5), driver 595.91.07 (October 2026) and 595.112.07 (November 2026 rerun), Linux 6.8.0-1066-aws, CUDA runtime 12.4. Local: GeForce RTX 2050 Laptop (4 GiB, Windows 11 WDDM, driver 621.24).
+    \item \textbf{Software Constraints:} Python 3.10+, PyTorch 2.6 (CUDA 12.4), CuPy 13+, transformers 5.x, FastAPI/uvicorn, Locust, d3 v7 (dashboard). \texttt{TenantIsolation} uses only the CUDA runtime already shipped with PyTorch.
+    \item \textbf{Memory Constraints:} The serving model must fit with headroom on a 4 GiB GPU (Qwen2.5-0.5B in fp16, $\approx$1 GiB).
+    \item \textbf{Correctness Constraints:} The scrub may write only free blocks and must not change model outputs (bit-identical logits).
+    \item \textbf{Experimental Constraints:} Verdict rules fixed before data collection; every change recorded as a dated amendment; raw results immutable.
+    \item \textbf{Cost Governance:} Cloud instances terminated after each run; dedicated SSH-only security group deleted afterwards.
 \end{enumerate}
 
 \subsection[Design Diagrams]{\uline{Design Diagrams}}
-To establish a rigorous, end-to-end structural and operational specification of the platform, the architecture is modeled across eight formal UML and architectural design diagrams. Each diagram captures concrete components, data structures, control paths, and lifecycle transitions implemented in the repository:
-
+The system is modelled in eight diagrams:
 \begin{enumerate}
-    \item \textbf{Figure~\ref{fig:use_case_diagram} (Level-2 Use Case Diagram):} Decomposes system actors across semantic and infrastructure planes, mapping functional capabilities to admission boundaries.
-    \item \textbf{Figure~\ref{fig:class_diagram} (System Class Diagram):} Details object-oriented architecture across the allocator library (\texttt{remlib}), semantic gateway (\texttt{gateway}), and orchestration controllers (\texttt{crossplane}).
-    \item \textbf{Figure~\ref{fig:activity_diagram} (Dual-Plane Activity Diagram):} Models concurrent operational workflows for physical VRAM zeroing and synchronous MCP tool-call interception.
-    \item \textbf{Figure~\ref{fig:sequence_diagrams} (System Sequence Diagrams):} Traces exact message interchanges for pod teardown/admission handover (4A) and agent tool-call quarantine (4B).
-    \item \textbf{Figure~\ref{fig:dfd_diagrams} (Data Flow Diagrams):} Details external context vectors (Level 0) and decomposes internal transformation processes and data stores (Level 1).
-    \item \textbf{Figure~\ref{fig:state_diagram} (GPU Memory and Pod State Diagram):} Formalizes finite-state automata transitions governing node taints, physical scrubbing, and tenant execution readiness.
-    \item \textbf{Figure~\ref{fig:collaboration_diagram} (Collaboration / Communication Diagram):} Illustrates runtime object collaborations and numbered messaging contracts across cluster tiers.
-    \item \textbf{Figure~\ref{fig:deployment_diagram} (Physical and Logical Deployment Diagram):} Maps containerized processes, device plugins, Kubernetes namespaces, and host driver interfaces onto AWS EC2 \texttt{g4dn.xlarge} hardware.
+    \item \textbf{Figure~\ref{fig:use_case_diagram} (Use Case Diagram):} Actors (operator, tenants, co-resident component, researcher, agent) and their use cases.
+    \item \textbf{Figure~\ref{fig:class_diagram} (Class Diagram):} Classes of the audit library, isolation layer, server, harnesses and gateway.
+    \item \textbf{Figure~\ref{fig:activity_diagram} (Activity Diagram):} Request lifecycle with scrub-on-switch, and the gateway's per-call check.
+    \item \textbf{Figure~\ref{fig:sequence_diagrams} (Sequence Diagrams):} (A) tenant switch with and without isolation; (B) cross-process audit trial.
+    \item \textbf{Figure~\ref{fig:dfd_diagrams} (Data Flow Diagrams):} Level 0 context and Level 1 processes and stores.
+    \item \textbf{Figure~\ref{fig:state_diagram} (State Diagram):} Lifecycle of a GPU memory block across tenants, frees, scrubs and process boundaries.
+    \item \textbf{Figure~\ref{fig:collaboration_diagram} (Collaboration Diagram):} Numbered messages among server objects during one request.
+    \item \textbf{Figure~\ref{fig:deployment_diagram} (Deployment Diagram):} Cloud audit nodes, the local serving node and the dashboard.
 \end{enumerate}
 
 \clearpage
+% ---- inlined from diagrams/01_use_case_diagram.tex ----
 % ==============================================================================
-% DIAGRAM 1: LEVEL-2 USE CASE DIAGRAM
+% DIAGRAM 1: USE CASE DIAGRAM
 % ==============================================================================
 % Preamble requirements:
 % \usepackage{tikz}
@@ -422,370 +411,241 @@ To establish a rigorous, end-to-end structural and operational specification of 
 \resizebox{\textwidth}{!}{
 \begin{tikzpicture}[
     font=\small,
-    actor/.style={
-        draw, thick, circle, minimum size=0.8cm, inner sep=0pt, fill=white,
-        label={[align=center, font=\small\bfseries]below:#1}
-    },
-    usecase/.style={
-        draw, thick, ellipse, align=center, fill=gray!5, minimum width=3.2cm, minimum height=1.0cm,
-        font=\footnotesize
-    },
-    systembox/.style={
-        draw, thick, rounded corners, fill=white, inner sep=15pt
-    },
-    relarrow/.style={
-        ->, >=Stealth, thick
-    },
-    extarrow/.style={
-        ->, >=Stealth, dashed, thick
-    }
+    actor/.style={draw, thick, circle, minimum size=0.8cm, inner sep=0pt, fill=white,
+        label={[align=center, font=\small\bfseries]below:#1}},
+    usecase/.style={draw, thick, ellipse, align=center, fill=gray!5,
+        minimum width=3.4cm, minimum height=1.0cm, font=\footnotesize},
+    systembox/.style={draw, thick, rounded corners, fill=white, inner sep=15pt},
+    relarrow/.style={-{Stealth}, thick},
+    extarrow/.style={-{Stealth}, dashed, thick}
 ]
 
 % Actors
-\node[actor={Tenant A Agent\\(Client Actor)}] (agentA) at (-6, 5) {};
-\node[actor={Tenant B Workload\\(Incoming Pod)}] (tenantB) at (-6, -4) {};
-\node[actor={Cluster Admin\\(Privileged)}] (admin) at (6, 5) {};
-\node[actor={Security Auditor\\(Compliance)}] (auditor) at (6, -4) {};
+\node[actor={Tenant A / B\\(API Client)}] (tenant) at (-7, 4.5) {};
+\node[actor={Platform\\Operator}] (operator) at (-7, -1.5) {};
+\node[actor={Co-resident\\Component}] (plugin) at (7, 4.5) {};
+\node[actor={Security\\Researcher}] (researcher) at (7, -1.5) {};
+\node[actor={Agent}] (agent) at (-7, -6) {};
 
-% System Boundary Header
-\node[font=\bfseries\normalsize, align=center] (systitle) at (0, 9.2) {Secure Multi-Tenant AI Platform Boundary};
+\node[font=\bfseries\normalsize, align=center] (systitle) at (0, 8.2) {GPU Tenant Isolation System Boundary};
 
-% Use Cases - Top (Agent / Semantic Layer)
-\node[usecase] (uc_tool) at (-0.5, 7.5) {UC-2: Invoke External Tool\\(MCP / JSON-RPC)};
-\node[usecase] (uc_aadv) at (-2.5, 5.8) {UC-2.1: Evaluate 6D Divergence\\(AADV \& CDDI)};
-\node[usecase] (uc_perai) at (2.5, 5.8) {UC-2.2: Enforce Compute Quota\\(PERAI Estimator)};
-\node[usecase] (uc_rvs) at (-2.5, 4.0) {UC-2.3: Scan Output Leaks\\(RVS: SR + SSR)};
-\node[usecase] (uc_quarantine) at (2.5, 4.0) {UC-2.4: Quarantine Secret Output\\(Threshold $\ge 0.30$)};
+% Serving use cases
+\node[usecase] (uc_gen) at (-2.2, 6.6) {UC-1: Generate Text\\(\texttt{POST /generate})};
+\node[usecase] (uc_scrub) at (2.2, 6.6) {UC-1.1: Scrub Freed Memory\\(TenantIsolation)};
+\node[usecase] (uc_read) at (2.2, 4.6) {UC-2: Read Scratch Buffer\\(uninitialised \texttt{torch.empty})};
+\node[usecase] (uc_cfg) at (-2.2, 4.6) {UC-3: Enable Isolation \&\\Read \texttt{/stats}};
 
-% Use Cases - Middle (Cross-Plane Synthesis & Admission)
-\node[usecase] (uc_cpsi) at (0, 2.0) {UC-3.1: Synthesize Cross-Plane Risk\\($CPSI = \max(\text{CDDI, RVS, PERAI, LR})$)};
-\node[usecase] (uc_admit) at (-1.5, 0.2) {UC-3: Allocate GPU to Pod\\(Handover Decision)};
-\node[usecase] (uc_taint) at (2.5, 0.2) {UC-3.2: Taint Node \& Zero VRAM\\(\texttt{cudaMemset} on Dirty)};
-\node[usecase] (uc_verify) at (2.5, -1.6) {UC-3.3: Verify Memory Cleared\\(Scanner: $LR = 0.000000$)};
+% Audit use cases
+\node[usecase] (uc_cross) at (2.2, 2.4) {UC-4: Run Cross-Process\\Audit (T4 matrix)};
+\node[usecase] (uc_valid) at (2.2, 0.4) {UC-4.1: Validate Scanner\\(controls)};
+\node[usecase] (uc_inproc) at (-2.2, 2.4) {UC-5: Run In-Process\\Leak Audit};
+\node[usecase] (uc_load) at (-2.2, 0.4) {UC-6: Measure Overhead\\(benchmark, Locust)};
+\node[usecase] (uc_dash) at (0, -1.6) {UC-7: View Results Dashboard\\/ Run Live Demo};
 
-% Use Cases - Bottom (Infrastructure & Audit)
-\node[usecase] (uc_probe) at (0, -3.8) {UC-4: Audit Hardware Remanence\\(CuPy Streaming Allocator)};
-\node[usecase] (uc_telemetry) at (0, -5.6) {UC-5: Monitor Telemetry \& SLAs\\(TTSO Latency, ROC-AUC)};
+% Gateway use cases
+\node[usecase] (uc_tool) at (-2.2, -4.2) {UC-8: Invoke Tool\\through Gateway};
+\node[usecase] (uc_check) at (2.2, -4.2) {UC-8.1: Check Call\\(AADV/CDDI, PERAI, RVS)};
+\node[usecase] (uc_eval) at (2.2, -6.2) {UC-9: Label-Blind\\Gateway Evaluation};
 
-% Background System Boundary
 \begin{scope}[on background layer]
-    \node[systembox, fit=(systitle) (uc_tool) (uc_quarantine) (uc_verify) (uc_telemetry) (uc_aadv) (uc_perai)] (sysbox) {};
+    \node[systembox, fit=(systitle) (uc_gen) (uc_scrub) (uc_eval) (uc_tool) (uc_dash)] (sysbox) {};
 \end{scope}
 
-% Actor Connections
-\draw[relarrow] (agentA) -- (uc_tool);
-\draw[relarrow] (tenantB) -- (uc_admit);
-\draw[relarrow] (admin) -- (uc_admit);
-\draw[relarrow] (admin) -- (uc_taint);
-\draw[relarrow] (auditor) -- (uc_probe);
-\draw[relarrow] (auditor) -- (uc_telemetry);
+% Actor links
+\draw[relarrow] (tenant) -- (uc_gen);
+\draw[relarrow] (operator) -- (uc_cfg);
+\draw[relarrow] (operator) -- (uc_dash);
+\draw[relarrow] (plugin) -- (uc_read);
+\draw[relarrow] (researcher) -- (uc_cross);
+\draw[relarrow] (researcher) -- (uc_inproc);
+\draw[relarrow] (researcher) -- (uc_load);
+\draw[relarrow] (researcher) -- (uc_eval);
+\draw[relarrow] (agent) -- (uc_tool);
 
-% Internal Use Case Relations (include/extend)
-\draw[extarrow] (uc_tool) -- node[left, font=\scriptsize] {$\ll$include$\gg$} (uc_aadv);
-\draw[extarrow] (uc_tool) -- node[right, font=\scriptsize] {$\ll$include$\gg$} (uc_perai);
-\draw[extarrow] (uc_tool) -- node[left, font=\scriptsize] {$\ll$include$\gg$} (uc_rvs);
-\draw[extarrow] (uc_quarantine) -- node[above, font=\scriptsize] {$\ll$extend$\gg$} (uc_rvs);
-
-\draw[extarrow] (uc_admit) -- node[right, font=\scriptsize] {$\ll$include$\gg$} (uc_cpsi);
-\draw[extarrow] (uc_taint) -- node[above, font=\scriptsize] {$\ll$extend$\gg$ ($CPSI \ge 0.40$)} (uc_admit);
-\draw[extarrow] (uc_taint) -- node[right, font=\scriptsize] {$\ll$include$\gg$} (uc_verify);
-\draw[extarrow] (uc_cpsi) -- node[right, font=\scriptsize] {$\ll$include$\gg$} (uc_aadv);
-\draw[extarrow] (uc_cpsi) -- node[left, font=\scriptsize] {$\ll$include$\gg$} (uc_rvs);
-\draw[extarrow] (uc_verify) -- node[right, font=\scriptsize] {$\ll$include$\gg$} (uc_probe);
+% Include / extend
+\draw[extarrow] (uc_gen) -- node[above, font=\scriptsize] {$\ll$include$\gg$} (uc_scrub);
+\draw[extarrow] (uc_scrub) -- node[right, font=\scriptsize, align=left] {$\ll$prevents$\gg$\\(0/30 leaks)} (uc_read);
+\draw[extarrow] (uc_cross) -- node[right, font=\scriptsize] {$\ll$include$\gg$} (uc_valid);
+\draw[extarrow] (uc_inproc) -- node[above, font=\scriptsize] {$\ll$include$\gg$} (uc_read);
+\draw[extarrow] (uc_tool) -- node[above, font=\scriptsize] {$\ll$include$\gg$} (uc_check);
+\draw[extarrow] (uc_eval) -- node[right, font=\scriptsize] {$\ll$include$\gg$} (uc_check);
 
 \end{tikzpicture}
 }
-\caption{Level-2 Use Case Diagram: Multi-Tenant AI Platform Interactions}
-\label{fig:use_case_l2}
+\caption{Use Case Diagram: Actors and Use Cases of the GPU Tenant Isolation System}
+\label{fig:use_case_diagram}
 \par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
 \end{figure}
 
 \clearpage
+% ---- inlined from diagrams/02_class_diagram.tex ----
 % ==============================================================================
 % DIAGRAM 2: CLASS DIAGRAM
 % ==============================================================================
 % Preamble requirements:
 % \usepackage{tikz}
-% \usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc}
+% \usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc, backgrounds}
 
 \begin{figure}[h!]
 \centering
 \resizebox{\textwidth}{!}{
 \begin{tikzpicture}[
     font=\footnotesize,
-    umlclass/.style={
-        draw, thick, rectangle, fill=white, align=left, inner sep=6pt
-    },
-    inheritarrow/.style={
-        ->, >=open triangle 60, thick
-    },
-    assocarrow/.style={
-        ->, >=Stealth, thick
-    },
-    deparrow/.style={
-        ->, >=Stealth, dashed, thick
-    }
+    cls/.style={draw, thick, rectangle, align=left, fill=white, text width=5.2cm, inner sep=5pt},
+    pkg/.style={draw, dashed, rounded corners, inner sep=10pt},
+    pkgtitle/.style={font=\small\bfseries},
+    use/.style={-{Stealth}, thick, dashed},
+    comp/.style={-{Diamond[open]}, thick}
 ]
 
-% PatternBlock
-\node[umlclass] (pattern) at (0, 8.5) {
-\textbf{remlib.pattern.PatternBlock}\\
-\hline
-+ nonce: bytes (16B)\\
-+ trial\_id: int (uint64)\\
-+ block\_size: int = 64\\
-\hline
-+ nonce\_hex(): str\\
-+ \_checksum(): bytes (16B SHA-256)\\
-+ make\_block(position: int): bytes\\
-+ verify\_block(data: bytes, pos: int): bool
-};
+% ---- remlib (audit library) ----
+\node[cls] (pattern) at (-7, 6) {\textbf{PatternBlock}\\\hrule\vspace{2pt}
+    nonce: bytes[16]\\ trial\_id: int\\ block\_size: int = 64\\\hrule\vspace{2pt}
+    make\_block(pos): bytes\\ fill\_range(offset, length): bytes\\ fill\_buffer(size): bytes};
+\node[cls] (alloc) at (-7, 1.6) {\textbf{GPUAllocator}\\\hrule\vspace{2pt}
+    backend: CUPY | TORCH\\ size\_bytes: int\\ device\_ptr: int\\\hrule\vspace{2pt}
+    write\_at(offset, data)\\ write\_pattern\_stream(pb)\\ read\_back\_chunks(): iter\\ free()};
+\node[cls] (scanner) at (-7, -2.6) {\textbf{Scanner}\\\hrule\vspace{2pt}
+    pb: PatternBlock\\ chunk\_size: int\\\hrule\vspace{2pt}
+    scan\_stream(chunks, total): ScanResult\\[3pt]
+    \textbf{ScanResult}: exact\_block\_matches, lr, partial\_matches\_8b, nonzero\_fraction};
 
-% GPUAllocator
-\node[umlclass] (allocator) at (-6.2, 8.5) {
-\textbf{remlib.allocator.GPUAllocator}\\
-\hline
-+ backend: AllocatorBackend\\
-+ size\_bytes: int\\
-- \_dev\_ptr: MemoryPointer / Tensor\\
-\hline
-+ allocate\_raw(): void\\
-+ read\_back(): bytes\\
-+ free(): void
-};
+% ---- isolation + serving ----
+\node[cls] (iso) at (0, 6) {\textbf{TenantIsolation}\\\hrule\vspace{2pt}
+    enabled: bool\\ stats: list[dict]\\ \_cudart: CDLL\\\hrule\vspace{2pt}
+    request(tenant): ContextManager\\ scrub(reason): \{blocks, bytes, ms\}\\ safe\_empty\_cache()};
+\node[cls] (server) at (0, 1.6) {\textbf{InferenceServer} (FastAPI)\\\hrule\vspace{2pt}
+    model, tokenizer\\ iso: TenantIsolation\\ gpu\_lock: Lock\\\hrule\vspace{2pt}
+    generate(GenRequest): reply\\ stats(): scrub statistics};
+\node[cls] (harness) at (0, -2.6) {\textbf{TwoTenantHarness}\\\hrule\vspace{2pt}
+    condition: none | empty\_cache | control\\ isolation: bool\\\hrule\vspace{2pt}
+    run\_tenant\_a(secret)\\ probe\_presence(): hits\\ plugin\_scratch\_read(): text\\ tenant\_b\_logits()};
 
-% Scanner
-\node[umlclass] (scanner) at (-6.2, 4.2) {
-\textbf{remlib.scanner.ScanResult}\\
-\hline
-+ exact\_block\_matches: int\\
-+ scanned\_bytes: int\\
-+ matched\_bytes: int\\
-+ lr: float\\
-+ nonzero\_fraction: float\\
-+ pages\_with\_nonzero: int\\
-+ page\_entropy\_mean: float\\
-\hline
-+ compute\_metrics(): void\\
-+ to\_dict(): dict
-};
+% ---- gateway ----
+\node[cls] (gw) at (7, 6) {\textbf{ToolGateway}\\\hrule\vspace{2pt}
+    identity: tenant, ns, privilege\\ session: history, budget\\\hrule\vspace{2pt}
+    evaluate(identity, call, session)\\ \hspace*{6pt}$\rightarrow$ AADV, CDDI, decision};
+\node[cls] (perai) at (7, 2.2) {\textbf{PERAI}\\\hrule\vspace{2pt}
+    estimate\_cost(tool, params): $\hat{C}$\\ evaluate\_perai(...): decision};
+\node[cls] (rvs) at (7, -0.6) {\textbf{RVS}\\\hrule\vspace{2pt}
+    compute\_sr(text), compute\_ssr(text)\\ evaluate\_rvs(text): decision};
+\node[cls] (lbe) at (7, -3.4) {\textbf{LabelBlindEvaluator}\\\hrule\vspace{2pt}
+    episode\_calls(messages)\\ score\_episode(messages)\\ auc(), bootstrap\_auc()};
 
-% ToolGateway
-\node[umlclass] (gateway) at (0, 3.5) {
-\textbf{gateway.tool\_gateway.ToolGateway}\\
-\hline
-+ PRIVILEGE\_LEVELS: dict[str, int]\\
-+ SUSPICIOUS\_SEQUENCES: list[tuple]\\
-+ RESOURCE\_QUOTA: int = 1000\\
-+ CDDI\_SOFT\_THRESHOLD: float = 0.40\\
-\hline
-+ load\_session(): dict\\
-+ save\_session(state: dict): void\\
-+ compute\_aadv(identity: dict, req: dict): tuple\\
-+ compute\_cddi(aadv: dict): float\\
-+ evaluate(identity: dict, req: dict, s: dict): dict
-};
+% Packages
+\begin{scope}[on background layer]
+    \node[pkg, fit=(pattern) (alloc) (scanner), label={[pkgtitle]above:remlib (audit library)}] {};
+    \node[pkg, fit=(iso) (server) (harness), label={[pkgtitle]above:inprocess\_isolation}] {};
+    \node[pkg, fit=(gw) (perai) (rvs) (lbe), label={[pkgtitle]above:gateway (early stage)}] {};
+\end{scope}
 
-% PERAI
-\node[umlclass] (perai) at (6.5, 7.5) {
-\textbf{gateway.perai.PERAIEstimator}\\
-\hline
-+ TOOL\_BASE\_COST: dict[str, float]\\
-+ PER\_UNIT\_COST: float = 0.01\\
-+ CALL\_HARD\_LIMIT: float = 200.0\\
-+ SESSION\_BUDGET: float = 500.0\\
-\hline
-+ estimate\_cost(tool, params): float ($\hat{C}$)\\
-+ evaluate\_perai(tool, params, budget, actual): dict
-};
-
-% RVS
-\node[umlclass] (rvs) at (6.5, 3.0) {
-\textbf{gateway.rvs.RVSAnalyzer}\\
-\hline
-+ REFERENCE\_CORPUS: list[str]\\
-+ SSR\_PATTERNS: dict[str, str] (9 regex)\\
-+ RVS\_WEIGHT\_SR: float = 0.60\\
-+ RVS\_WEIGHT\_SSR: float = 0.40\\
-\hline
-+ \_tokenize(text: str): list[str]\\
-+ \_cosine(a: str, b: str): float\\
-+ evaluate\_rvs(simulated\_output: str): dict
-};
-
-% CPSI
-\node[umlclass] (cpsi) at (0, -1.8) {
-\textbf{gateway.cpsi.CPSIEngine}\\
-\hline
-+ ADMISSION\_THRESHOLD: float = 0.40\\
-\hline
-+ compute\_cpsi(session\_state: dict, lr: float): dict\\
-+ evaluate\_admission(file: str, lr: float): dict
-};
-
-% AdmissionGate
-\node[umlclass] (admitgate) at (-6.2, -1.8) {
-\textbf{gateway.admission\_gate.AdmissionGate}\\
-\hline
-+ TARGET\_DEVICE: str = ``GPU-0''\\
-\hline
-+ execute\_sanitization(): dict\\
-+ process\_gpu\_allocation\_request(tenant\_b): void
-};
-
-% K8sController
-\node[umlclass] (k8sctrl) at (-3.1, -5.5) {
-\textbf{crossplane.k8s\_controller.CrossPlaneOrchestrator}\\
-\hline
-+ GATEWAY\_URL: str = ``http://localhost:8000''\\
-\hline
-+ evaluate\_pod\_admission(tenant\_id: str, pod: str): bool\\
-+ watch\_pods(): void
-};
-
-% Relationships
-\draw[assocarrow] (allocator) -- node[above, font=\scriptsize] {streams bytes} (scanner);
-\draw[assocarrow] (pattern) -- node[right, font=\scriptsize] {verifies pattern} (scanner);
-\draw[deparrow] (gateway) -- node[above, font=\scriptsize] {pre-exec quota} (perai);
-\draw[deparrow] (gateway) -- node[above, font=\scriptsize] {post-exec quarantine} (rvs);
-\draw[assocarrow] (gateway) -- node[right, font=\scriptsize] {persists telemetry} (cpsi);
-\draw[assocarrow] (admitgate) -- node[above, font=\scriptsize] {queries risk} (cpsi);
-\draw[deparrow] (admitgate) -- node[left, font=\scriptsize] {verifies zero $LR$} (scanner);
-\draw[assocarrow] (k8sctrl) -- node[left, font=\scriptsize] {invokes gate} (admitgate);
-\draw[deparrow] (k8sctrl) -- node[right, font=\scriptsize] {HTTP GET /session} (cpsi);
+% Relations
+\draw[use] (alloc) -- node[left, font=\scriptsize] {uses} (pattern);
+\draw[use] (scanner) -- node[left, font=\scriptsize] {uses} (alloc);
+\draw[comp] (iso) -- node[right, font=\scriptsize] {1} (server);
+\draw[use] (harness) -- node[right, font=\scriptsize] {optional} (server.south);
+\draw[use] (harness.north east) -- node[right, font=\scriptsize, pos=0.3] {--isolation} (iso.south east);
+\draw[comp] (perai) -- (gw);
+\draw[comp] (rvs.north) -- ++(0, 0.5) -| ($(gw.south)+(1.8,0)$);
+\draw[use] (lbe) -- node[right, font=\scriptsize] {calls} (rvs);
 
 \end{tikzpicture}
 }
-\caption{System Class Diagram: Modules, Interfaces, and Data Structures}
+\caption{Class Diagram: Audit Library, Isolation Layer, Server, Harness and Gateway}
 \label{fig:class_diagram}
 \par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
 \end{figure}
 
 \clearpage
+% ---- inlined from diagrams/03_activity_diagram.tex ----
 % ==============================================================================
-% DIAGRAM 3: ACTIVITY DIAGRAM (DUAL-PLANE LIFECYCLE)
+% DIAGRAM 3: ACTIVITY DIAGRAM
 % ==============================================================================
 % Preamble requirements:
 % \usepackage{tikz}
-% \usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc}
+% \usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc, backgrounds}
 
 \begin{figure}[h!]
 \centering
-\resizebox{\textwidth}{!}{
+\resizebox{0.95\textwidth}{!}{
 \begin{tikzpicture}[
     font=\footnotesize,
-    startstop/.style={
-        draw, thick, circle, fill=black, minimum size=0.4cm, inner sep=0pt
-    },
-    endstop/.style={
-        draw, thick, double, circle, fill=black, minimum size=0.4cm, inner sep=0pt
-    },
-    activity/.style={
-        draw, thick, rounded corners=4pt, fill=white, align=center, inner sep=5pt,
-        minimum width=3.0cm, minimum height=0.7cm
-    },
-    decision/.style={
-        draw, thick, diamond, aspect=2, fill=gray!10, align=center, inner sep=2pt, font=\scriptsize
-    },
-    flow/.style={
-        ->, >=Stealth, thick
-    }
+    node distance=0.55cm,
+    act/.style={draw, thick, rounded corners=6pt, align=center, fill=white, minimum width=4.4cm, minimum height=0.8cm},
+    dec/.style={draw, thick, diamond, aspect=2.4, align=center, fill=gray!8, inner sep=1pt},
+    start/.style={draw, fill=black, circle, minimum size=0.35cm},
+    stop/.style={draw, thick, circle, minimum size=0.45cm, path picture={\fill (path picture bounding box.center) circle (0.13cm);}},
+    flow/.style={-{Stealth}, thick},
+    lane/.style={draw, dashed, rounded corners, inner sep=8pt}
 ]
 
-% ==================== SUB-DIAGRAM 3A: GPU LIFECYCLE ====================
-\node[font=\bfseries\normalsize] (titleA) at (-4.5, 9.8) {3A: GPU VRAM Handover \& Sanitization Flow};
+% ---------------- Lane A: serving request with TenantIsolation ----------------
+\node[start] (s1) at (0, 0) {};
+\node[act, below=of s1] (a1) {Receive \texttt{POST /generate}\\(tenant, prompt)};
+\node[act, below=of a1] (a2) {Acquire GPU lock};
+\node[act, below=of a2] (a3) {Tokenise prompt;\\\texttt{model.generate()}};
+\node[act, below=of a3] (a4) {Decode reply; drop tensors\\(blocks return to allocator cache)};
+\node[dec, below=of a4] (d1) {Isolation\\enabled?};
+\node[act, below left=0.7cm and -0.6cm of d1] (a5) {Synchronize device;\\read \texttt{memory\_snapshot()}};
+\node[act, below=of a5] (a6) {\texttt{cudaMemset(0)} on every\\inactive block};
+\node[act, below right=0.7cm and -0.6cm of d1] (a7) {Leave cached blocks\\as they are \textbf{(dirty)}};
+\node[act, below=2.4cm of d1] (a8) {Release GPU lock;\\return reply};
+\node[stop, below=of a8] (e1) {};
 
-\node[startstop] (startA) at (-4.5, 9.0) {};
-\node[activity] (actA1) at (-4.5, 8.1) {Tenant A Pod Terminates\\(Releases Time-Sliced GPU)};
-\node[activity] (actA2) at (-4.5, 6.9) {K8s Controller Intercepts Event\\Query Prior Session State};
-\node[activity] (actA3) at (-4.5, 5.7) {Compute Unified Risk:\\$CPSI = \max(\text{CDDI, RVS, Budget, LR})$};
-\node[decision] (decA1) at (-4.5, 4.3) {$CPSI \ge 0.40$?};
+\draw[flow] (s1) -- (a1);
+\draw[flow] (a1) -- (a2);
+\draw[flow] (a2) -- (a3);
+\draw[flow] (a3) -- (a4);
+\draw[flow] (a4) -- (d1);
+\draw[flow] (d1) -| node[above, pos=0.2] {yes} (a5);
+\draw[flow] (d1) -| node[above, pos=0.2] {no} (a7);
+\draw[flow] (a5) -- (a6);
+\draw[flow] (a6) |- (a8);
+\draw[flow] (a7) |- (a8);
+\draw[flow] (a8) -- (e1);
 
-% Branch: Dirty -> Sanitize
-\node[activity] (actA4) at (-6.5, 2.9) {Apply Node Taint:\\\texttt{gpu-state=dirty:NoSchedule}};
-\node[activity] (actA5) at (-6.5, 1.7) {Dispatch Sanitization Job\\(\texttt{cudaMemset} Zeroes VRAM)};
-\node[activity] (actA6) at (-6.5, 0.5) {Execute Streaming Probe\\(Measure Post-Scrub $LR$)};
-\node[decision] (decA2) at (-6.5, -0.9) {$LR = 0.000000$?};
+% ---------------- Lane B: gateway per-call check ----------------
+\node[start] (s2) at (8.6, 0) {};
+\node[act, below=of s2] (b1) {Agent issues tool call};
+\node[act, below=of b1] (b2) {Compute AADV\\(scope, privilege, identity, ...)};
+\node[dec, below=of b2] (d2) {Hard\\violation?};
+\node[act, below=of d2] (b3) {CDDI $\ge 0.40$ or\\PERAI over limit?};
+\node[act, below=of b3] (b4) {Execute tool;\\RVS scan of output};
+\node[dec, below=of b4] (d3) {RVS\\$\ge 0.30$?};
+\node[act, below left=0.6cm and -1.2cm of d3] (b5) {Return output\\(ALLOW / WARN)};
+\node[act, below right=0.6cm and -1.2cm of d3] (b6) {QUARANTINE};
+\node[act, right=0.8cm of d2] (b7) {BLOCK};
+\node[stop, below=2.0cm of d3] (e2) {};
 
-\node[activity] (actA_fail) at (-8.5, -2.1) {Lock Node / Alert Admin\\(Handover DENIED)};
-\node[endstop] (endA_fail) at (-8.5, -3.2) {};
+\draw[flow] (s2) -- (b1);
+\draw[flow] (b1) -- (b2);
+\draw[flow] (b2) -- (d2);
+\draw[flow] (d2) -- node[above] {yes} (b7);
+\draw[flow] (d2) -- node[right] {no} (b3);
+\draw[flow] (b3) -- node[right] {no} (b4);
+\draw[flow] (b3.east) -| node[right, pos=0.7] {yes} (b7.south);
+\draw[flow] (b4) -- (d3);
+\draw[flow] (d3) -| node[above, pos=0.2] {no} (b5);
+\draw[flow] (d3) -| node[above, pos=0.2] {yes} (b6);
+\draw[flow] (b5) |- (e2);
+\draw[flow] (b6) |- (e2);
 
-\node[activity] (actA7) at (-4.5, -2.1) {Remove Node Taint\\Mark Node \texttt{clean}};
-\node[activity] (actA8) at (-4.5, -3.3) {Grant Device Allocation Token\\Schedule Tenant B Pod};
-\node[endstop] (endA_ok) at (-4.5, -4.3) {};
-
-% Flows 3A
-\draw[flow] (startA) -- (actA1);
-\draw[flow] (actA1) -- (actA2);
-\draw[flow] (actA2) -- (actA3);
-\draw[flow] (actA3) -- (decA1);
-\draw[flow] (decA1) -- node[left, font=\scriptsize] {Yes (Dirty)} (-6.5, 4.3) -- (actA4);
-\draw[flow] (decA1) -- node[right, font=\scriptsize] {No ($<0.40$, Clean)} (-2.5, 4.3) |- (actA8);
-\draw[flow] (actA4) -- (actA5);
-\draw[flow] (actA5) -- (actA6);
-\draw[flow] (actA6) -- (decA2);
-\draw[flow] (decA2) -- node[left, font=\scriptsize] {No (Failed)} (-8.5, -0.9) -- (actA_fail);
-\draw[flow] (actA_fail) -- (endA_fail);
-\draw[flow] (decA2) -- node[right, font=\scriptsize] {Yes (Verified)} (-4.5, -0.9) -- (actA7);
-\draw[flow] (actA7) -- (actA8);
-\draw[flow] (actA8) -- (endA_ok);
-
-
-% ==================== SUB-DIAGRAM 3B: MCP PROXY FLOW ====================
-\node[font=\bfseries\normalsize] (titleB) at (4.5, 9.8) {3B: MCP Tool-Call Authorization Flow};
-
-\node[startstop] (startB) at (4.5, 9.0) {};
-\node[activity] (actB1) at (4.5, 8.1) {Agent Submits Tool-Call JSON-RPC\\(\texttt{POST /evaluate})};
-\node[activity] (actB2) at (4.5, 6.9) {Extract Identity \& Parameters\\Compute 6D $AADV$ Vector};
-\node[decision] (decB1) at (4.5, 5.5) {Hard Breach?\\($D_{\text{scope}} | D_{\text{priv}} | D_{\text{ident}} > 0$)};
-
-\node[decision] (decB2) at (4.5, 3.8) {Soft Divergence?\\($CDDI \ge 0.40$)};
-\node[activity] (actB_block) at (1.8, 4.6) {Drop Call Immediately\\Record Decision = \texttt{BLOCK}};
-\node[endstop] (endB_block) at (1.8, 3.4) {};
-
-\node[activity] (actB3) at (4.5, 2.3) {Estimate Compute Cost $\hat{C}$\\Check Quota Limits (PERAI)};
-\node[decision] (decB3) at (4.5, 0.9) {Budget Exceeded?\\($\hat{C} > 200 \lor \text{Total} > 500$)};
-
-\node[activity] (actB4) at (4.5, -0.5) {Dispatch Call to MCP Tool Server\\Capture Tool Response Payload};
-\node[activity] (actB5) at (4.5, -1.7) {Scan Output Data Residuals\\Compute $RVS = 0.6 \times SR + 0.4 \times SSR$};
-\node[decision] (decB4) at (4.5, -3.0) {$RVS \ge 0.30$?};
-
-\node[activity] (actB_quar) at (2.0, -3.9) {Suppress Secret Payload\\Decision = \texttt{QUARANTINE}};
-\node[activity] (actB_allow) at (4.5, -4.3) {Return Authorized Output\\Update Consumed Budget};
-\node[endstop] (endB_allow) at (4.5, -5.3) {};
-
-% Flows 3B
-\draw[flow] (startB) -- (actB1);
-\draw[flow] (actB1) -- (actB2);
-\draw[flow] (actB2) -- (decB1);
-\draw[flow] (decB1) -- node[above, font=\scriptsize] {Yes} (actB_block);
-\draw[flow] (decB1) -- node[right, font=\scriptsize] {No} (decB2);
-\draw[flow] (decB2) -- node[above, font=\scriptsize] {Yes} (actB_block);
-\draw[flow] (actB_block) -- (endB_block);
-\draw[flow] (decB2) -- node[right, font=\scriptsize] {No} (actB3);
-\draw[flow] (actB3) -- (decB3);
-\draw[flow] (decB3) -| node[above, font=\scriptsize] {Yes} (actB_block);
-\draw[flow] (decB3) -- node[right, font=\scriptsize] {No} (actB4);
-\draw[flow] (actB4) -- (actB5);
-\draw[flow] (actB5) -- (decB4);
-\draw[flow] (decB4) -- node[above, font=\scriptsize] {Yes} (actB_quar);
-\draw[flow] (decB4) -- node[right, font=\scriptsize] {No} (actB_allow);
-\draw[flow] (actB_quar) |- (endB_allow);
-\draw[flow] (actB_allow) -- (endB_allow);
-
-% Division Border
-\draw[dashed, thick, gray!40] (0, 10.2) -- (0, -5.5);
+\begin{scope}[on background layer]
+    \node[lane, fit=(s1) (a5) (a7) (e1), label={[font=\small\bfseries]above:A. Serving request with TenantIsolation}] {};
+    \node[lane, fit=(s2) (b5) (b6) (b7) (e2), label={[font=\small\bfseries]above:B. Gateway per-call check}] {};
+\end{scope}
 
 \end{tikzpicture}
 }
-\caption{System Activity Diagram: GPU Sanitization Lifecycle and Tool Authorization Flow}
+\caption{Activity Diagram: Serving Request with Scrub-on-Switch, and Gateway Per-Call Check}
 \label{fig:activity_diagram}
 \par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
 \end{figure}
 
 \clearpage
+% ---- inlined from diagrams/04_sequence_diagram.tex ----
 % ==============================================================================
-% DIAGRAM 4: SEQUENCE DIAGRAMS (DUAL-FLOW)
+% DIAGRAM 4: SEQUENCE DIAGRAMS (4A tenant switch, 4B cross-process audit trial)
 % ==============================================================================
 % Preamble requirements:
 % \usepackage{tikz}
@@ -796,110 +656,72 @@ To establish a rigorous, end-to-end structural and operational specification of 
 \resizebox{\textwidth}{!}{
 \begin{tikzpicture}[
     font=\footnotesize,
-    participant/.style={
-        draw, thick, rectangle, fill=gray!10, minimum width=2.2cm, minimum height=0.8cm, align=center
-    },
-    lifeline/.style={
-        dashed, thick, gray!60
-    },
-    msg/.style={
-        ->, >=Stealth, thick
-    },
-    retmsg/.style={
-        <-, >=Stealth, dashed, thick
-    },
-    selfmsg/.style={
-        ->, >=Stealth, thick
-    },
-    activate/.style={
-        draw, thick, fill=white
-    }
+    obj/.style={draw, thick, rectangle, fill=white, align=center, minimum width=2.6cm, minimum height=0.8cm},
+    life/.style={dashed, gray},
+    msg/.style={-{Stealth}, thick},
+    ret/.style={-{Stealth}, dashed},
+    note/.style={draw, fill=gray!8, align=left, font=\scriptsize, inner sep=3pt},
+    frag/.style={draw, thick, rounded corners=2pt, inner sep=4pt}
 ]
 
-% ==================== SUB-DIAGRAM 4A: POD TRANSITION ====================
-\node[font=\bfseries\normalsize, align=center] (title4A) at (7, 10.5) {4A: Pod Teardown, Verifiable Sanitization, and Tenant B Admission Sequence};
+% =================== 4A: tenant switch ===================
+\node[font=\small\bfseries] at (5.25, 1.3) {(4A) Tenant switch in one serving process};
+\node[obj] (ta) at (0, 0) {Tenant A};
+\node[obj] (srv) at (3.5, 0) {Inference\\Server};
+\node[obj] (iso) at (7, 0) {Tenant\\Isolation};
+\node[obj] (gpu) at (10.5, 0) {Caching Allocator\\/ GPU memory};
+\foreach \n in {ta, srv, iso, gpu} { \draw[life] (\n.south) -- ++(0, -14.4); }
 
-% Participants 4A
-\node[participant] (podA) at (0, 9.6) {Tenant A Pod\\(\texttt{vLLM})};
-\node[participant] (k8s) at (3.5, 9.6) {K8s API\\Server};
-\node[participant] (ctrl) at (7.0, 9.6) {Cross-Plane\\Controller};
-\node[participant] (gate) at (10.5, 9.6) {Admission Gate\\(\texttt{cpsi.py})};
-\node[participant] (gpu) at (14.0, 9.6) {GPU Sanitizer\\(\texttt{cudaMemset})};
-\node[participant] (podB) at (17.5, 9.6) {Tenant B Pod\\(Scheduled)};
+\draw[msg] (0, -1.2) -- node[above] {POST /generate (secret)} (3.5, -1.2);
+\draw[msg] (3.5, -1.9) -- node[above] {allocate KV cache, activations} (10.5, -1.9);
+\draw[ret] (3.5, -2.7) -- node[above] {reply} (0, -2.7);
+\draw[msg] (3.5, -3.4) -- node[above] {free tensors (blocks cached, contents kept)} (10.5, -3.4);
+\draw[msg] (3.5, -4.2) -- node[above] {request end} (7, -4.2);
+\draw[msg] (7, -4.9) -- node[above] {memory\_snapshot()} (10.5, -4.9);
+\draw[ret] (10.5, -5.6) -- node[above] {inactive blocks} (7, -5.6);
+\draw[msg] (7, -6.3) -- node[above] {cudaMemset(addr, 0, size) $\times$ n} (10.5, -6.3);
+\node[frag, fit={(-0.3,-3.9) (10.8,-6.6)}] (optfrag) {};
+\node[note, anchor=north west] at (optfrag.north west) {opt [isolation on]};
 
-% Lifelines 4A
-\draw[lifeline] (podA) -- (0, -0.5);
-\draw[lifeline] (k8s) -- (3.5, -0.5);
-\draw[lifeline] (ctrl) -- (7.0, -0.5);
-\draw[lifeline] (gate) -- (10.5, -0.5);
-\draw[lifeline] (gpu) -- (14.0, -0.5);
-\draw[lifeline] (podB) -- (17.5, -0.5);
+\node[obj] (tb) at (0, -7.6) {Tenant B /\\Plugin};
+\draw[msg] (0.0, -8.8) -- node[above] {POST /generate} (3.5, -8.8);
+\draw[msg] (3.5, -9.6) -- node[above] {plugin: torch.empty (no write)} (10.5, -9.6);
+\draw[ret] (10.5, -10.4) -- node[above] {reused block} (3.5, -10.4);
+\node[note, text width=6.2cm] at (5.25, -11.6) {isolation off: A's prompt decoded as text (30/30)\\isolation on: zeros (0/30); B's reply unchanged};
+\draw[ret] (3.5, -12.8) -- node[above] {reply (bit-identical either way)} (0, -12.8);
 
-% Messages 4A
-\draw[msg] (0, 8.8) -- node[above, font=\scriptsize] {1: Process Exit / SIGKILL} (3.5, 8.8);
-\draw[msg] (3.5, 8.2) -- node[above, font=\scriptsize] {2: Pod Deleted Event} (7.0, 8.2);
-\draw[msg] (7.0, 7.6) -- node[above, font=\scriptsize] {3: GET /session (Telemetry)} (10.5, 7.6);
-\draw[msg] (10.5, 7.0) -- node[above, font=\scriptsize] {4: Compute $CPSI = \max(\text{CDDI, RVS, Budget, LR})$} (10.5, 6.5) -- ++(-0.6, 0) -- ++(0, 0.5) -- (10.5, 7.0);
-\draw[retmsg] (7.0, 5.9) -- node[above, font=\scriptsize] {5: Decision: REQUIRE\_SANITIZATION ($CPSI \ge 0.40$)} (10.5, 5.9);
+% =================== 4B: cross-process audit trial ===================
+\node[font=\small\bfseries] at (19.25, 1.3) {(4B) Cross-process audit trial};
+\node[obj] (orc) at (14, 0) {Orchestrator\\\texttt{run\_matrix}};
+\node[obj] (vic) at (17.5, 0) {Victim\\process};
+\node[obj] (prb) at (21, 0) {Probe\\process};
+\node[obj] (drv) at (24.5, 0) {NVIDIA driver\\/ GPU};
+\foreach \n in {orc, vic, prb, drv} { \draw[life] (\n.south) -- ++(0, -14.4); }
 
-\draw[msg] (7.0, 5.3) -- node[above, font=\scriptsize] {6: Apply Taint: \texttt{gpu-state=dirty:NoSchedule}} (3.5, 5.3);
-\draw[msg] (7.0, 4.7) -- node[above, font=\scriptsize] {7: Dispatch Sanitization Job} (14.0, 4.7);
-\draw[selfmsg] (14.0, 4.1) -- node[right, font=\scriptsize] {8: \texttt{cudaMemset()} zeroes all VRAM pages} (14.0, 3.5);
-\draw[selfmsg] (14.0, 3.2) -- node[right, font=\scriptsize] {9: Streaming Scanner verifies $LR = 0.000000$} (14.0, 2.6);
-\draw[retmsg] (7.0, 2.1) -- node[above, font=\scriptsize] {10: Sanitization Confirmed (LR=0.0)} (14.0, 2.1);
-
-\draw[msg] (7.0, 1.5) -- node[above, font=\scriptsize] {11: Remove Taint (\texttt{gpu-state=clean})} (3.5, 1.5);
-\draw[msg] (3.5, 0.9) -- node[above, font=\scriptsize] {12: Bind GPU Allocation Token} (17.5, 0.9);
-\draw[retmsg] (3.5, 0.2) -- node[above, font=\scriptsize] {13: Tenant B Pod Bound to GPU-0} (17.5, 0.2);
-
-% Divider
-\draw[thick, double, gray!40] (-0.5, -1.0) -- (18.0, -1.0);
-
-% ==================== SUB-DIAGRAM 4B: TOOL INTERCEPTION ====================
-\node[font=\bfseries\normalsize, align=center] (title4B) at (7, -1.8) {4B: MCP Agent Tool-Call Authorization and Output Quarantine Sequence};
-
-% Participants 4B
-\node[participant] (agent) at (0, -2.7) {Autonomous\\AI Agent};
-\node[participant] (gw) at (4.3, -2.7) {Tool Gateway\\(\texttt{tool\_gateway.py})};
-\node[participant] (pe) at (8.6, -2.7) {PERAI Gate\\(\texttt{perai.py})};
-\node[participant] (mcp) at (13.0, -2.7) {MCP Tool\\Server};
-\node[participant] (rvsmod) at (17.2, -2.7) {RVS Analyzer\\(\texttt{rvs.py})};
-
-% Lifelines 4B
-\draw[lifeline] (agent) -- (0, -11.5);
-\draw[lifeline] (gw) -- (4.3, -11.5);
-\draw[lifeline] (pe) -- (8.6, -11.5);
-\draw[lifeline] (mcp) -- (13.0, -11.5);
-\draw[lifeline] (rvsmod) -- (17.2, -11.5);
-
-% Messages 4B
-\draw[msg] (0, -3.5) -- node[above, font=\scriptsize] {1: POST /evaluate (JSON-RPC Call: tool, params, identity)} (4.3, -3.5);
-\draw[selfmsg] (4.3, -4.1) -- node[right, font=\scriptsize] {2: Calculate 6D $AADV$ Vector \& $CDDI$} (4.3, -4.7);
-\draw[selfmsg] (4.3, -4.9) -- node[right, font=\scriptsize] {3: Check Hard Boundaries ($D_{\text{scope}}, D_{\text{priv}}, D_{\text{ident}} = 0$)} (4.3, -5.5);
-
-\draw[msg] (4.3, -5.9) -- node[above, font=\scriptsize] {4: evaluate\_perai(tool, params, budget)} (8.6, -5.9);
-\draw[selfmsg] (8.6, -6.4) -- node[right, font=\scriptsize] {5: Compute $\hat{C} = \text{Base} + \max(P) \times 0.01$} (8.6, -7.0);
-\draw[retmsg] (4.3, -7.4) -- node[above, font=\scriptsize] {6: PERAI Decision: ALLOW ($\hat{C} \le 200$, Budget OK)} (8.6, -7.4);
-
-\draw[msg] (4.3, -8.0) -- node[above, font=\scriptsize] {7: Forward Tool Call via JSON-RPC} (13.0, -8.0);
-\draw[retmsg] (4.3, -8.6) -- node[above, font=\scriptsize] {8: Raw Output Payload Returned} (13.0, -8.6);
-
-\draw[msg] (4.3, -9.2) -- node[above, font=\scriptsize] {9: evaluate\_rvs(output\_payload)} (17.2, -9.2);
-\draw[selfmsg] (17.2, -9.7) -- node[right, font=\scriptsize] {10: Cosine Similarity ($SR$) + 9 Regex ($SSR$)} (17.2, -10.3);
-\draw[retmsg] (4.3, -10.7) -- node[above, font=\scriptsize] {11: RVS Score = 0.42 $\rightarrow$ Trigger QUARANTINE} (17.2, -10.7);
-
-\draw[retmsg] (0, -11.2) -- node[above, font=\scriptsize] {12: HTTP 200: Payload Suppressed (Decision: QUARANTINE)} (4.3, -11.2);
+\draw[msg] (14, -1.2) -- node[above] {spawn (size, exit mode)} (17.5, -1.2);
+\draw[msg] (17.5, -1.9) -- node[above] {cuMemAlloc; write pattern} (24.5, -1.9);
+\draw[ret] (17.5, -2.6) -- node[above] {trial record + .ready} (14, -2.6);
+\draw[msg] (17.5, -3.3) -- node[above] {exit: clean / SIGKILL / no-free} (24.5, -3.3);
+\node[note, text width=3.6cm] at (24.5, -4.4) {driver reclaims pages\\for the next process};
+\draw[msg] (14, -5.6) -- node[above] {spawn after delay (fixed / all-free)} (21, -5.6);
+\draw[msg] (21, -6.4) -- node[above] {cuMemAlloc (uninitialised)} (24.5, -6.4);
+\draw[ret] (24.5, -7.2) -- node[above] {zeroed pages} (21, -7.2);
+\node[note, text width=3.4cm] at (21, -8.6) {scan: stream to host,\\search 64-byte blocks};
+\draw[ret] (21, -10.0) -- node[above] {matches = 0 (420/420 trials)} (14, -10.0);
+\draw[msg] (14, -11.0) -- node[above] {validate\_scanner (controls)} (24.5, -11.0);
+\draw[ret] (24.5, -11.8) -- node[above] {PASS} (14, -11.8);
 
 \end{tikzpicture}
 }
-\caption{System Sequence Diagram: GPU Handover Sanitization Lifecycle and Intercepted Tool Execution}
+\caption{Sequence Diagrams: (A) Tenant Switch With and Without TenantIsolation; (B) Cross-Process Audit Trial}
 \label{fig:sequence_diagrams}
 \par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
 \end{figure}
 
 \clearpage
+% ---- inlined from diagrams/05_data_flow_diagram.tex ----
 % ==============================================================================
-% DIAGRAM 5: DATA FLOW DIAGRAMS (LEVEL 0 AND LEVEL 1)
+% DIAGRAM 5: DATA FLOW DIAGRAMS (Level 0 and Level 1)
 % ==============================================================================
 % Preamble requirements:
 % \usepackage{tikz}
@@ -910,100 +732,69 @@ To establish a rigorous, end-to-end structural and operational specification of 
 \resizebox{\textwidth}{!}{
 \begin{tikzpicture}[
     font=\footnotesize,
-    entity/.style={
-        draw, thick, rectangle, fill=gray!10, minimum width=2.4cm, minimum height=1.0cm, align=center,
-        font=\small\bfseries
-    },
-    process/.style={
-        draw, thick, circle, fill=white, minimum size=1.8cm, align=center, font=\scriptsize\bfseries
-    },
-    contextproc/.style={
-        draw, thick, rounded corners=8pt, fill=gray!5, minimum width=5.0cm, minimum height=2.2cm,
-        align=center, font=\normalsize\bfseries
-    },
-    datastore/.style={
-        draw, thick, rectangle, fill=white, minimum width=2.8cm, minimum height=0.7cm, align=center,
-        font=\scriptsize\bfseries, inner sep=3pt
-    },
-    dfarrow/.style={
-        ->, >=Stealth, thick
-    }
+    ext/.style={draw, thick, rectangle, fill=gray!10, align=center, minimum width=2.6cm, minimum height=0.9cm},
+    proc/.style={draw, thick, circle, align=center, fill=white, minimum size=2.3cm, inner sep=1pt},
+    store/.style={draw, thick, rectangle, fill=gray!5, align=center, minimum width=3.2cm, minimum height=0.7cm},
+    flow/.style={-{Stealth}, thick}
 ]
 
-% ==================== SUB-DIAGRAM 5A: LEVEL 0 CONTEXT DFD ====================
-\node[font=\bfseries\normalsize] (title5A) at (7, 12.8) {5A: Level 0 Context Data Flow Diagram};
+% =================== Level 0: context ===================
+\node[font=\small\bfseries] at (0, 4.3) {(a) Level 0 -- Context Diagram};
+\node[proc, minimum size=3.0cm] (sys) at (0, 0) {\textbf{0}\\GPU Tenant\\Isolation\\System};
+\node[ext] (ten) at (-5, 2.2) {Tenants};
+\node[ext] (op) at (-5, -2.2) {Platform\\Operator};
+\node[ext] (res) at (5, 2.2) {Security\\Researcher};
+\node[ext] (gpu) at (5, -2.2) {NVIDIA GPU\\+ driver};
+\node[ext] (agt) at (0, -4.0) {Agent / Tools};
 
-\node[entity] (ent_agent) at (0, 11.2) {Tenant AI\\Agent};
-\node[entity] (ent_k8s) at (0, 8.4) {Tenant B\\Inference Pod};
-\node[contextproc] (proc_zero) at (7, 9.8) {0.0\\Secure Multi-Tenant\\AI Inference Platform};
-\node[entity] (ent_admin) at (14, 11.2) {Cluster Admin /\\Security Auditor};
-\node[entity] (ent_mcp) at (14, 8.4) {External MCP\\Tool Server};
+\draw[flow] (ten) to[bend left=10] node[above, sloped] {prompts} (sys);
+\draw[flow] (sys) to[bend left=10] node[below, sloped] {replies} (ten);
+\draw[flow] (op) -- node[above, sloped] {isolation on/off} (sys);
+\draw[flow] (res) to[bend right=10] node[above, sloped] {audit configs} (sys);
+\draw[flow] (sys) to[bend right=10] node[below, sloped] {verdicts, dashboard} (res);
+\draw[flow] (sys) to[bend left=10] node[above, sloped] {alloc, memset} (gpu);
+\draw[flow] (gpu) to[bend left=10] node[below, sloped] {memory contents} (sys);
+\draw[flow] (agt) -- node[right] {tool calls / decisions} (sys);
 
-\draw[dfarrow] (ent_agent) -- node[above, font=\scriptsize] {Tool-Call JSON-RPC} (proc_zero.160);
-\draw[dfarrow] (proc_zero.175) -- node[below, font=\scriptsize] {Filtered Response / Quarantine} (ent_agent);
-\draw[dfarrow] (ent_k8s) -- node[above, font=\scriptsize] {GPU Pod Manifest Request} (proc_zero.195);
-\draw[dfarrow] (proc_zero.210) -- node[below, font=\scriptsize] {Device Allocation Token} (ent_k8s);
-\draw[dfarrow] (proc_zero.20) -- node[above, font=\scriptsize] {Audit Telemetry, TTSO, ROC-AUC} (ent_admin);
-\draw[dfarrow] (ent_admin) -- node[below, font=\scriptsize] {Admission Threshold ($\theta$)} (proc_zero.5);
-\draw[dfarrow] (proc_zero.340) -- node[above, font=\scriptsize] {Validated Tool Request} (ent_mcp);
-\draw[dfarrow] (ent_mcp) -- node[below, font=\scriptsize] {Raw Tool Execution Output} (proc_zero.355);
+% =================== Level 1: processes ===================
+\node[font=\small\bfseries] at (16, 4.3) {(b) Level 1 -- Processes and Stores};
+\node[proc] (p1) at (11, 2) {\textbf{1.0}\\Serve\\Request};
+\node[proc] (p2) at (11, -2) {\textbf{2.0}\\Scrub on\\Switch};
+\node[proc] (p3) at (16, 2) {\textbf{3.0}\\Run Audit\\Trials};
+\node[proc] (p4) at (16, -2) {\textbf{4.0}\\Build\\Dashboard};
+\node[proc] (p5) at (21, 2) {\textbf{5.0}\\Check\\Tool Call};
 
-% Divider
-\draw[thick, double, gray!40] (-0.5, 6.8) -- (14.5, 6.8);
+\node[store] (d1) at (11, -5) {D1: Allocator cache};
+\node[store] (d2) at (16, -5) {D2: Raw results (JSONL)};
+\node[store] (d3) at (21, -2) {D3: Session state};
+\node[store] (d4) at (21, -5) {D4: Dashboard datasets};
 
-% ==================== SUB-DIAGRAM 5B: LEVEL 1 DETAILED DFD ====================
-\node[font=\bfseries\normalsize] (title5B) at (7, 6.0) {5B: Level 1 Decomposed Data Flow Diagram};
+\node[ext] (t1) at (8, 4.2) {Tenants};
+\node[ext] (r1) at (16, 4.2) {Researcher};
+\node[ext] (a1) at (21, 4.6) {Agent};
 
-% External Entities 5B
-\node[entity] (e_agent) at (-0.5, 4.0) {AI Agent};
-\node[entity] (e_tool) at (14.5, 4.0) {MCP Server};
-\node[entity] (e_podB) at (-0.5, -2.5) {Tenant B Pod};
-\node[entity] (e_gpu) at (14.5, -2.5) {NVIDIA T4 GPU\\(Hardware)};
-
-% Processes
-\node[process] (p1) at (3.5, 4.0) {1.0\\Semantic\\AuthZ\\(AADV/CDDI)};
-\node[process] (p2) at (7.0, 4.0) {2.0\\Resource\\Quota\\(PERAI)};
-\node[process] (p3) at (10.5, 4.0) {3.0\\Residual\\Quarantine\\(RVS)};
-\node[process] (p4) at (7.0, 0.5) {4.0\\CPSI Risk\\Synthesis\\Engine};
-\node[process] (p5) at (3.5, -2.5) {5.0\\K8s Pod\\Admission\\Controller};
-\node[process] (p6) at (10.5, -2.5) {6.0\\Verifiable\\VRAM\\Sanitizer};
-
-% Data Stores
-\node[datastore] (d1) at (7.0, 2.4) {D1: Session State (\texttt{session\_state.json})};
-\node[datastore] (d2) at (10.5, 5.8) {D2: Crown-Jewel Corpus};
-\node[datastore] (d3) at (7.0, -2.5) {D3: GPU Allocation Token Registry};
-
-% Flows 5B
-\draw[dfarrow] (e_agent) -- node[above, font=\scriptsize] {Tool Call} (p1);
-\draw[dfarrow] (p1) -- node[above, font=\scriptsize] {Pass ($D=0$)} (p2);
-\draw[dfarrow] (p1) -- node[left, font=\scriptsize] {Record CDDI} (d1);
-\draw[dfarrow] (p2) -- node[above, font=\scriptsize] {Quota OK} (e_tool);
-\draw[dfarrow] (p2) -- node[right, font=\scriptsize] {Record $\hat{C}$} (d1);
-\draw[dfarrow] (e_tool) -- node[above, font=\scriptsize] {Raw Output} (p3);
-\draw[dfarrow] (d2) -- node[right, font=\scriptsize] {Embeddings} (p3);
-\draw[dfarrow] (p3) -- node[left, font=\scriptsize] {Record RVS} (d1);
-\draw[dfarrow] (p3.north) to[bend right=25] node[above, font=\scriptsize] {Clean Response} (e_agent.north);
-
-\draw[dfarrow] (d1) -- node[right, font=\scriptsize] {Session Telemetry} (p4);
-\draw[dfarrow] (p4) -- node[right, font=\scriptsize] {Risk Score ($CPSI$)} (p5);
-\draw[dfarrow] (e_podB) -- node[above, font=\scriptsize] {Scheduling Request} (p5);
-\draw[dfarrow] (p5) -- node[above, font=\scriptsize] {If $CPSI \ge 0.40$} (p6);
-\draw[dfarrow] (p5) -- node[above, font=\scriptsize] {If $CPSI < 0.40$} (d3);
-\draw[dfarrow] (p6) -- node[above, font=\scriptsize] {\texttt{cudaMemset()}} (e_gpu);
-\draw[dfarrow] (e_gpu) -- node[below, font=\scriptsize] {Verify $LR = 0.0$} (p6);
-\draw[dfarrow] (p6) -- node[below, font=\scriptsize] {Clean Confirmation} (d3);
-\draw[dfarrow] (d3) -- node[below, font=\scriptsize] {Grant GPU Token} (e_podB);
+\draw[flow] (t1) -- node[left] {prompt} (p1);
+\draw[flow] (p1) -- node[left] {freed blocks} (p2);
+\draw[flow] (p2.south west) to[bend right=15] node[left] {zeroed blocks} (d1.north west);
+\draw[flow] (p1.south east) to[bend left=20] node[right, pos=0.6] {reuse} (d1.north east);
+\draw[flow] (r1) -- node[right] {config} (p3);
+\draw[flow] (p3) to[bend right=25] node[left, pos=0.7] {trial records} (d2);
+\draw[flow] (d2) -- node[right] {results} (p4);
+\draw[flow] (p4) -- node[above] {datasets} (d4);
+\draw[flow] (a1) -- node[right] {call} (p5);
+\draw[flow] (p5) -- node[right] {history, budget} (d3);
 
 \end{tikzpicture}
 }
-\caption{Data Flow Diagrams: Level 0 Context Diagram and Level 1 Decomposed Data Flows}
+\caption{Data Flow Diagrams: Level 0 Context Diagram and Level 1 Processes and Data Stores}
 \label{fig:dfd_diagrams}
 \par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
 \end{figure}
 
 \clearpage
+% ---- inlined from diagrams/06_state_diagram.tex ----
 % ==============================================================================
-% DIAGRAM 6: STATE DIAGRAM (GPU MEMORY & POD SANITIZATION STATES)
+% DIAGRAM 6: STATE DIAGRAM (GPU memory block lifecycle)
 % ==============================================================================
 % Preamble requirements:
 % \usepackage{tikz}
@@ -1011,103 +802,43 @@ To establish a rigorous, end-to-end structural and operational specification of 
 
 \begin{figure}[h!]
 \centering
-\resizebox{\textwidth}{!}{
+\resizebox{0.95\textwidth}{!}{
 \begin{tikzpicture}[
     font=\footnotesize,
-    state/.style={
-        draw, thick, rounded corners=6pt, fill=white, align=center, inner sep=6pt,
-        minimum width=3.2cm, minimum height=1.1cm
-    },
-    initialstate/.style={
-        draw, thick, circle, fill=black, minimum size=0.4cm, inner sep=0pt
-    },
-    finalstate/.style={
-        draw, thick, double, circle, fill=black, minimum size=0.4cm, inner sep=0pt
-    },
-    trans/.style={
-        ->, >=Stealth, thick
-    }
+    state/.style={draw, thick, rounded corners=8pt, align=center, fill=white, minimum width=3.6cm, minimum height=1.2cm},
+    bad/.style={state, fill=red!8},
+    good/.style={state, fill=green!8},
+    start/.style={draw, fill=black, circle, minimum size=0.35cm},
+    trans/.style={-{Stealth}, thick},
+    leak/.style={-{Stealth}, thick, red!70!black, dashed}
 ]
 
-% Initial State
-\node[initialstate] (init) at (-6.5, 6) {};
+\node[start] (init) at (-6.5, 2) {};
+\node[good] (clean) at (-3, 2) {\textbf{FREE\_CLEAN}\\no tenant data};
+\node[state] (active) at (3, 2) {\textbf{ACTIVE}($t$)\\in use by tenant $t$};
+\node[bad] (dirty) at (3, -2.5) {\textbf{CACHED\_DIRTY}($t$)\\freed; still holds $t$'s data};
+\node[bad] (released) at (-3, -2.5) {\textbf{RELEASED}($t$)\\returned to driver;\\not zeroed};
+\node[good] (otherproc) at (-3, -6.5) {\textbf{ACTIVE in other process}\\driver zeroed\\(0 matches / 420 trials)};
+\node[bad] (leaked) at (3, -6.5) {\textbf{ACTIVE}($u$) \textbf{with $t$'s data}\\leak if $u$ reads before writing\\(30/30 trials)};
 
-% States
-\node[state] (idle) at (-3.5, 6) {
-    \textbf{IDLE\_UNALLOCATED}\\
-    \textit{Node State: \texttt{clean}}\\
-    $LR = 0.0$, GPU Token Free
-};
-
-\node[state] (tenantA) at (3.5, 6) {
-    \textbf{TENANT\_A\_ACTIVE}\\
-    \textit{Pod A Running (vLLM)}\\
-    VRAM contains KV-cache \& weights
-};
-
-\node[state] (eval) at (3.5, 2.5) {
-    \textbf{EVALUATING\_CPSI}\\
-    \textit{Pod A Exits (Clean/SIGKILL)}\\
-    Compute $CPSI = \max(\text{CDDI, RVS, Bud, LR})$
-};
-
-\node[state] (tainted) at (-3.5, 2.5) {
-    \textbf{TAINTED\_DIRTY}\\
-    \textit{Node Taint: \texttt{NoSchedule}}\\
-    Condition: $CPSI \ge 0.40$
-};
-
-\node[state] (sanitize) at (-3.5, -1.5) {
-    \textbf{SANITIZING\_VRAM}\\
-    \textit{Cleanup Job Active}\\
-    Executing \texttt{cudaMemset()} on VRAM
-};
-
-\node[state] (verify) at (3.5, -1.5) {
-    \textbf{VERIFYING\_LR}\\
-    \textit{Probe Scanner Scanning}\\
-    Testing physical pages for patterns
-};
-
-\node[state] (denied) at (-6.5, -1.5) {
-    \textbf{ADMISSION\_DENIED}\\
-    \textit{Node Cordoned}\\
-    $LR > 0.000000$ (Leak Detected)
-};
-
-\node[state] (tenantB) at (3.5, -5.0) {
-    \textbf{TENANT\_B\_ACTIVE}\\
-    \textit{Token Issued to Tenant B}\\
-    Clean Context Bound to GPU
-};
-
-\node[finalstate] (term) at (-6.5, -5.0) {};
-
-% Transitions
-\draw[trans] (init) -- node[above, font=\scriptsize] {Cluster Init} (idle);
-\draw[trans] (idle) -- node[above, font=\scriptsize] {Schedule Pod A} (tenantA);
-\draw[trans] (tenantA) -- node[right, font=\scriptsize] {Pod Termination / SIGKILL} (eval);
-
-\draw[trans] (eval) -- node[above, font=\scriptsize] {Dirty ($CPSI \ge 0.40$)} (tainted);
-\draw[trans] (eval) to[bend left=35] node[right, font=\scriptsize] {Clean ($CPSI < 0.40$)} (tenantB);
-
-\draw[trans] (tainted) -- node[right, font=\scriptsize] {Trigger Sanitization Job} (sanitize);
-\draw[trans] (sanitize) -- node[above, font=\scriptsize] {\texttt{cudaMemset} Complete} (verify);
-
-\draw[trans] (verify) -- node[above, font=\scriptsize] {Failed ($LR > 0.0$)} (denied);
-\draw[trans] (denied) -- node[left, font=\scriptsize] {Admin Alert} (term);
-
-\draw[trans] (verify) -- node[right, font=\scriptsize] {Verified ($LR = 0.000000$)} (tenantB);
-\draw[trans] (tenantB) to[bend left=45] node[left, font=\scriptsize] {Pod B Termination} (eval);
+\draw[trans] (init) -- (clean);
+\draw[trans] (clean) -- node[above] {alloc($t$)} (active);
+\draw[trans] (active) -- node[right, align=left] {free\\(caching allocator\\keeps contents)} (dirty);
+\draw[trans, green!40!black] (dirty) to[bend left=25] node[right, pos=0.45, align=left] {\textbf{scrub}\\(TenantIsolation)} (clean);
+\draw[trans] (dirty) -- node[below, align=center] {empty\_cache()} (released);
+\draw[leak] (dirty) -- node[right, align=left] {alloc($u$), $u \neq t$\\no isolation} (leaked);
+\draw[leak] (released) -- node[above, sloped, align=center] {re-alloc, same process} (leaked);
+\draw[trans] (released) -- node[left, align=right] {alloc in a\\new process} (otherproc);
 
 \end{tikzpicture}
 }
-\caption{System State Diagram: GPU Memory Lifecycle and Pod Sanitization States}
+\caption{State Diagram: Lifecycle of a GPU Memory Block Across Tenants, Frees, Scrubs and Process Boundaries}
 \label{fig:state_diagram}
 \par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
 \end{figure}
 
 \clearpage
+% ---- inlined from diagrams/07_collaboration_diagram.tex ----
 % ==============================================================================
 % DIAGRAM 7: COLLABORATION (COMMUNICATION) DIAGRAM
 % ==============================================================================
@@ -1120,88 +851,48 @@ To establish a rigorous, end-to-end structural and operational specification of 
 \resizebox{\textwidth}{!}{
 \begin{tikzpicture}[
     font=\footnotesize,
-    object/.style={
-        draw, thick, rectangle, fill=gray!10, minimum width=2.8cm, minimum height=1.0cm, align=center,
-        inner sep=5pt
-    },
-    link/.style={
-        draw, thick, gray!80
-    },
-    msglabel/.style={
-        font=\scriptsize, align=center
-    }
+    obj/.style={draw, thick, rectangle, fill=white, align=center, minimum width=3.2cm, minimum height=1.0cm},
+    link/.style={thick},
+    msg/.style={font=\scriptsize, align=left, fill=white, inner sep=2pt}
 ]
 
-% Objects Layout
-\node[object] (agent) at (-5, 6) {\underline{:AIAgent}\\\textit{(Tenant A Client)}};
-\node[object] (gw) at (0, 6) {\underline{:ToolGateway}\\\textit{(\texttt{tool\_gateway.py})}};
-\node[object] (perai) at (5, 6) {\underline{:PERAIEstimator}\\\textit{(\texttt{perai.py})}};
+\node[obj] (client) at (0, 0) {\underline{:LocustUser}\\(tenant a / b)};
+\node[obj] (server) at (6, 0) {\underline{:InferenceServer}};
+\node[obj] (lock) at (6, 3.2) {\underline{gpu\_lock:Lock}};
+\node[obj] (model) at (12, 0) {\underline{:Qwen2.5-0.5B}\\(transformers)};
+\node[obj] (iso) at (6, -3.4) {\underline{iso:TenantIsolation}};
+\node[obj] (alloc) at (12, -3.4) {\underline{:CachingAllocator}\\(PyTorch)};
+\node[obj] (cudart) at (12, -6.6) {\underline{:cudart}\\(CUDA runtime)};
+\node[obj] (stats) at (0, -3.4) {\underline{:/stats endpoint}};
 
-\node[object] (mcptool) at (5, 2.5) {\underline{:MCPServer}\\\textit{(External Tool)}};
-\node[object] (rvs) at (0, 2.5) {\underline{:RVSAnalyzer}\\\textit{(\texttt{rvs.py})}};
-\node[object] (store) at (-5, 2.5) {\underline{:SessionStore}\\\textit{(\texttt{session\_state.json})}};
+\draw[link] (client) -- (server);
+\draw[link] (server) -- (lock);
+\draw[link] (server) -- (model);
+\draw[link] (server) -- (iso);
+\draw[link] (model) -- (alloc);
+\draw[link] (iso) -- (alloc);
+\draw[link] (iso) -- (cudart);
+\draw[link] (stats) -- (iso);
 
-\node[object] (podA) at (-5, -2) {\underline{:TenantAPod}\\\textit{(Workload Exits)}};
-\node[object] (k8sapi) at (0, -2) {\underline{:K8sAPIServer}\\\textit{(Cluster Core)}};
-\node[object] (controller) at (5, -2) {\underline{:CrossPlaneCtrl}\\\textit{(\texttt{k8s\_controller.py})}};
-
-\node[object] (gate) at (5, -6) {\underline{:AdmissionGate}\\\textit{(\texttt{admission\_gate.py})}};
-\node[object] (sanitizer) at (0, -6) {\underline{:GPUVRAMSanitizer}\\\textit{(\texttt{cudaMemset})}};
-\node[object] (podB) at (-5, -6) {\underline{:TenantBPod}\\\textit{(Admitted Workload)}};
-
-% Links and Numbered Communication Messages
-% 1. Agent to ToolGateway
-\draw[link] (agent) -- (gw);
-\node[msglabel, above] at (-2.5, 6.0) {1: \texttt{submit\_tool\_call()} $\rightarrow$\\10: \texttt{return\_result() / QUARANTINE} $\leftarrow$};
-
-% 2. ToolGateway to PERAIEstimator
-\draw[link] (gw) -- (perai);
-\node[msglabel, above] at (2.5, 6.0) {2: \texttt{estimate\_cost()} $\rightarrow$\\3: \texttt{quota\_decision} $\leftarrow$};
-
-% 3. ToolGateway to MCPServer
-\draw[link] (gw) -- (mcptool);
-\node[msglabel, right] at (1.5, 4.4) {4: \texttt{invoke\_mcp\_tool()} $\rightarrow$\\5: \texttt{tool\_output} $\leftarrow$};
-
-% 4. ToolGateway to RVSAnalyzer
-\draw[link] (gw) -- (rvs);
-\node[msglabel, left] at (0, 4.2) {6: \texttt{evaluate\_rvs()} $\rightarrow$\\7: \texttt{rvs\_score} $\leftarrow$};
-
-% 5. ToolGateway to SessionStore
-\draw[link] (gw) -- (store);
-\node[msglabel, left] at (-1.8, 4.3) {8: \texttt{record\_cddi()} $\rightarrow$\\9: \texttt{update\_budget()} $\rightarrow$};
-
-% 6. Pod A to K8s API
-\draw[link] (podA) -- (k8sapi);
-\node[msglabel, above] at (-2.5, -2.0) {11: \texttt{process\_exit} $\rightarrow$};
-
-% 7. K8s API to Controller
-\draw[link] (k8sapi) -- (controller);
-\node[msglabel, above] at (2.5, -2.0) {12: \texttt{watch\_event(PodDelete)} $\rightarrow$\\18: \texttt{bind\_pod(TenantB)} $\leftarrow$};
-
-% 8. Controller to Store
-\draw[link] (controller) -- (store);
-\node[msglabel, left] at (-0.2, 0.2) {13: \texttt{GET /session} $\rightarrow$};
-
-% 9. Controller to AdmissionGate
-\draw[link] (controller) -- (gate);
-\node[msglabel, right] at (5.0, -4.0) {14: \texttt{eval\_handover(CPSI)} $\rightarrow$\\17: \texttt{handover\_approved} $\leftarrow$};
-
-% 10. AdmissionGate to Sanitizer
-\draw[link] (gate) -- (sanitizer);
-\node[msglabel, below] at (2.5, -6.0) {15: \texttt{dispatch\_memset()} $\rightarrow$\\16: \texttt{verify\_zero\_lr()} $\leftarrow$};
-
-% 11. K8s API to Pod B
-\draw[link] (k8sapi) -- (podB);
-\node[msglabel, left] at (-2.2, -4.0) {19: \texttt{allocate\_gpu\_token()} $\rightarrow$};
+\node[msg, above] at ($(client)!0.5!(server)$) {1: POST /generate(tenant, prompt) $\rightarrow$};
+\node[msg, right] at ($(server)!0.5!(lock)$) {2: acquire() / 9: release()};
+\node[msg, above] at ($(server)!0.5!(model)$) {3: generate(ids) $\rightarrow$};
+\node[msg, right] at ($(model)!0.5!(alloc)$) {3.1: malloc / free\\(KV cache, activations)};
+\node[msg, left] at ($(server)!0.5!(iso)$) {4: request(tenant).\_\_exit\_\_()};
+\node[msg, below] at ($(iso)!0.5!(alloc)$) {5: memory\_snapshot() $\rightarrow$\\6: inactive blocks $\leftarrow$};
+\node[msg, below left] at ($(iso)!0.5!(cudart)$) {7*: cudaMemset(addr, 0, size)\\8: synchronize()};
+\node[msg, below] at ($(stats)!0.5!(iso)$) {10: stats $\leftarrow$};
+\node[msg, below] at ($(client)!0.5!(server)$) {$\leftarrow$ 9.1: reply};
 
 \end{tikzpicture}
 }
-\caption{System Collaboration (Communication) Diagram: Object Links and Numbered Runtime Messages}
+\caption{Collaboration Diagram: Objects and Numbered Messages for One Request With TenantIsolation}
 \label{fig:collaboration_diagram}
 \par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
 \end{figure}
 
 \clearpage
+% ---- inlined from diagrams/08_deployment_diagram.tex ----
 % ==============================================================================
 % DIAGRAM 8: DEPLOYMENT DIAGRAM
 % ==============================================================================
@@ -1214,129 +905,56 @@ To establish a rigorous, end-to-end structural and operational specification of 
 \resizebox{\textwidth}{!}{
 \begin{tikzpicture}[
     font=\footnotesize,
-    nodebox/.style={
-        draw, thick, rectangle, fill=gray!5, inner sep=10pt, align=left
-    },
-    podbox/.style={
-        draw, thick, rounded corners=4pt, fill=white, inner sep=6pt, align=left
-    },
-    compbox/.style={
-        draw, thick, fill=gray!15, inner sep=4pt, align=center, font=\scriptsize\bfseries
-    },
-    hwbox/.style={
-        draw, thick, fill=black!80, text=white, inner sep=6pt, align=center, font=\small\bfseries
-    },
-    deparrow/.style={
-        ->, >=Stealth, thick
-    }
+    art/.style={draw, thick, rectangle, fill=white, align=center, minimum width=3.4cm, minimum height=0.8cm},
+    dev/.style={draw, thick, rectangle, fill=gray!15, align=center, minimum width=3.4cm, minimum height=0.8cm},
+    node3d/.style={draw, very thick, inner sep=10pt},
+    nodetitle/.style={font=\small\bfseries, align=center},
+    conn/.style={thick, {Stealth}-{Stealth}}
 ]
 
-% Top Title
-\node[font=\bfseries\normalsize, align=center] (deptitle) at (7, 10.8) {AWS Cloud Deployment Topology (\texttt{g4dn.xlarge} / k3s)};
+% ---------------- Node 1: local workstation ----------------
+\node[nodetitle] (t1) at (0, 4.6) {$\ll$device$\gg$ Team Laptop\\Windows 11, RTX 2050 (4 GiB), driver 621.24};
+\node[art] (srv) at (-2, 3.0) {server.py\\(FastAPI, uvicorn)};
+\node[art] (iso) at (-2, 1.6) {tenant\_isolation.py};
+\node[art] (demo) at (2, 3.0) {demo.py\\(live demo)};
+\node[art] (loc) at (2, 1.6) {Locust\\(load generator)};
+\node[art] (harn) at (-2, 0.2) {two\_tenant\_leak.py\\plugin\_leak.py};
+\node[art] (bld) at (2, 0.2) {dashboard build\\scripts};
+\node[dev] (g1) at (0, -1.3) {RTX 2050 GPU\\+ PyTorch caching allocator};
 
-% External Clients
-\node[podbox] (adminclient) at (0, 9.2) {
-    \textbf{Admin / Auditor Station}\\
-    \hline
-    \texttt{kubectl} v1.28+ / SSH Client\\
-    Overhead Benchmark Harness
-};
+\begin{scope}[on background layer]
+    \node[node3d, fit=(t1) (srv) (demo) (harn) (bld) (g1)] (laptop) {};
+\end{scope}
 
-\node[podbox] (agentclient) at (14, 9.2) {
-    \textbf{Agent Client Workspace}\\
-    \hline
-    LangGraph / CrewAI Agent Engine\\
-    JSON-RPC / REST Client
-};
+% ---------------- Node 2: AWS audit instances ----------------
+\node[nodetitle] (t2) at (10, 4.6) {$\ll$device$\gg$ AWS EC2 g4dn.xlarge ($\times$2, ap-south-1)\\Ubuntu 22.04, Tesla T4, driver 595.91.07 / 595.112.07};
+\node[art] (orc) at (10, 3.0) {run\_matrix.py};
+\node[art] (vic) at (8, 1.6) {victim.py};
+\node[art] (prb) at (12, 1.6) {probe.py};
+\node[art] (lib) at (10, 0.2) {remlib/ (pattern,\\allocator, scanner)};
+\node[dev] (g2) at (10, -1.3) {Tesla T4 GPU\\+ NVIDIA driver};
 
-% Main AWS EC2 Node
-\node[nodebox, minimum width=17.5cm, minimum height=11.5cm] (ec2node) at (7, 3.2) {};
-\node[above right, font=\normalsize\bfseries] at (ec2node.north west) {
-    Node: AWS EC2 \texttt{g4dn.xlarge} [Instance: \texttt{i-0cdaafa7d0b9f5a2a}, Region: \texttt{ap-south-1}]\\
-    \textit{OS: Ubuntu 22.04 LTS (Kernel 6.8.0-1066-aws), Containerd 1.7, NVIDIA Driver 580.178.04}
-};
+\begin{scope}[on background layer]
+    \node[node3d, fit=(t2) (vic) (prb) (lib) (g2)] (aws) {};
+\end{scope}
 
-% Kubernetes Orchestration Boundary
-\node[draw, dashed, thick, fill=white, minimum width=16.5cm, minimum height=7.2cm] (k8scluster) at (7, 4.4) {};
-\node[above right, font=\small\bfseries] at (k8scluster.north west) {
-    Kubernetes Orchestrator (\texttt{k3s} Lightweight Cluster)
-};
+% ---------------- Node 3: viewer ----------------
+\node[nodetitle] (t3) at (5, -4.4) {$\ll$execution environment$\gg$ Web browser};
+\node[art] (dash) at (5, -5.6) {gpu\_tenant\_isolation.html\\(standalone dashboard, d3 v7)};
+\begin{scope}[on background layer]
+    \node[node3d, fit=(t3) (dash)] (browser) {};
+\end{scope}
 
-% Namespace: kube-system
-\node[draw, thick, fill=gray!5, rounded corners, minimum width=4.8cm, minimum height=5.5cm] (ns_sys) at (2.0, 3.8) {};
-\node[below, font=\scriptsize\bfseries] at (ns_sys.north) {Namespace: \texttt{kube-system}};
-
-\node[podbox, minimum width=4.2cm] (daemonset) at (2.0, 4.5) {
-    \textbf{Pod: NVIDIA Device Plugin}\\
-    \textit{DaemonSet (\texttt{k8s/})}\\
-    ConfigMap: Time-Slicing\\
-    (4 Virtual GPU Replicas)
-};
-
-\node[podbox, minimum width=4.2cm] (controllerpod) at (2.0, 2.3) {
-    \textbf{Pod: Cross-Plane Controller}\\
-    \textit{(\texttt{crossplane/k8s\_controller.py})}\\
-    Watches \texttt{CoreV1Api} Pods\\
-    Enforces GPU Token Binding
-};
-
-% Namespace: gateway-system
-\node[draw, thick, fill=gray!5, rounded corners, minimum width=5.2cm, minimum height=5.5cm] (ns_gw) at (7.5, 3.8) {};
-\node[below, font=\scriptsize\bfseries] at (ns_gw.north) {Namespace: \texttt{gateway-system}};
-
-\node[podbox, minimum width=4.6cm] (gatewaypod) at (7.5, 3.6) {
-    \textbf{Pod: Semantic Gateway (Port 8000)}\\
-    \textit{FastAPI / Uvicorn Container}\\
-    \hline
-    - \texttt{tool\_gateway.py} (AADV / CDDI)\\
-    - \texttt{perai.py} (Pre-Execution Quota)\\
-    - \texttt{rvs.py} (Residual Quarantine)\\
-    - \texttt{cpsi.py} (Risk Synthesis Engine)\\
-    - \texttt{admission\_gate.py} (Handover Gate)\\
-    \hline
-    \textit{Volume: /app/data/session\_state.json}
-};
-
-% Namespace: tenant-workloads
-\node[draw, thick, fill=gray!5, rounded corners, minimum width=4.8cm, minimum height=5.5cm] (ns_tenants) at (13.0, 3.8) {};
-\node[below, font=\scriptsize\bfseries] at (ns_tenants.north) {Namespace: \texttt{tenant-workloads}};
-
-\node[podbox, minimum width=4.2cm] (podA) at (13.0, 5.0) {
-    \textbf{Pod: Tenant A Workload}\\
-    \textit{Docker: \texttt{agent:latest}}\\
-    Limits: \texttt{nvidia.com/gpu: 1}
-};
-
-\node[podbox, minimum width=4.2cm] (podB) at (13.0, 3.5) {
-    \textbf{Pod: Tenant B Workload}\\
-    \textit{vLLM Serving Qwen2.5-3B}\\
-    Limits: \texttt{nvidia.com/gpu: 1}
-};
-
-\node[podbox, minimum width=4.2cm] (mcppod) at (13.0, 2.0) {
-    \textbf{Pod: MCP Tool Server}\\
-    \textit{Mock DB / REST Endpoints}
-};
-
-% Physical Hardware Box (Bottom)
-\node[hwbox, minimum width=16.5cm, minimum height=1.6cm] (hwgpu) at (7, -1.2) {
-    PHYSICAL HARDWARE ACCELERATOR: 1x NVIDIA Tesla T4 GPU (15,360 MiB VRAM)\\
-    PCIe Gen3 x16 | Turing Architecture (SM 7.5) | Driver: 580.178.04 | CUDA Runtime: 12.4\\
-    Allocation Mode: Time-Slicing (Non-MIG) | Device Node: \texttt{/dev/nvidia0}, \texttt{/dev/nvidiactl}, \texttt{/dev/nvidia-uvm}
-};
-
-% Communication Links
-\draw[deparrow] (adminclient) -- node[left, font=\scriptsize] {HTTPS / 6443} (controllerpod.north);
-\draw[deparrow] (agentclient) -- node[right, font=\scriptsize] {HTTP / 8000} (gatewaypod.north);
-\draw[deparrow] (controllerpod) -- node[above, font=\scriptsize] {HTTP /session} (gatewaypod);
-\draw[deparrow] (gatewaypod) -- node[above, font=\scriptsize] {Forward Call} (mcppod);
-\draw[deparrow] (podA) -- node[right, font=\scriptsize] {UVM Direct} (13.0, 0.4) -- (13.0, -0.4);
-\draw[deparrow] (podB) -- node[right, font=\scriptsize] {UVM Direct} (14.2, 0.4) -- (14.2, -0.4);
-\draw[deparrow] (daemonset) -- node[left, font=\scriptsize] {\texttt{Allocate()}} (2.0, 0.4) -- (2.0, -0.4);
+% ---------------- Connections ----------------
+\draw[conn] (laptop.east) -- node[above, align=center] {SSH (operator IP only)\\code up, results down} (aws.west);
+\draw[conn] (laptop.south) |- node[left, pos=0.3, align=right] {HTML file\\(results inlined)} (browser.west);
+\draw[thick, -{Stealth}] (loc) -- node[above, font=\scriptsize] {HTTP} (srv);
+\draw[thick, -{Stealth}] (orc) -- (vic);
+\draw[thick, -{Stealth}] (orc) -- (prb);
 
 \end{tikzpicture}
 }
-\caption{Deployment Diagram: AWS EC2 \texttt{g4dn.xlarge} Physical Node and Container Orchestration Topology}
+\caption{Deployment Diagram: Local Serving Node, Cloud Audit Instances and Dashboard Viewer}
 \label{fig:deployment_diagram}
 \par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
 \end{figure}
@@ -1345,10 +963,11 @@ To establish a rigorous, end-to-end structural and operational specification of 
 
 \subsection[Assumption and Dependencies]{\uline{Assumption and Dependencies}}
 \begin{enumerate}
-    \item \textbf{Host and Hypervisor Integrity:} The underlying Linux host kernel (Linux \texttt{6.8.0-1066-aws}), container runtime (containerd), and Kubernetes API control plane are assumed to be uncompromised and fully trusted.
-    \item \textbf{Driver Determinism:} The NVIDIA kernel driver (\texttt{nvidia.ko}, \texttt{nvidia-uvm.ko}) is assumed to control physical page table allocations deterministically.
-    \item \textbf{Agent Protocol Compliance:} Agent workloads are assumed to communicate through the designated semantic gateway endpoint rather than through side-channel host network interfaces.
-    \item \textbf{Observability Availability:} Telemetry signals (token generation latency, call metadata) are assumed to be accessible to the gateway without introducing prohibitive latency.
+    \item \textbf{Trusted host:} The OS kernel, NVIDIA driver and container runtime are uncompromised.
+    \item \textbf{Allocator visibility:} The serving process allocates GPU memory through the PyTorch caching allocator, whose block map is readable through \texttt{torch.cuda.memory\_snapshot()}.
+    \item \textbf{Request boundaries:} The server knows when one tenant's request ends and the next begins (one request at a time per GPU, or a known switch point).
+    \item \textbf{Gateway placement:} Agents reach tools only through the gateway endpoint.
+    \item \textbf{Benchmark availability:} AgentDojo run traces are obtained from the public repository at the pinned commit.
 \end{enumerate}
 
 % ==============================================================================
@@ -1357,77 +976,43 @@ To establish a rigorous, end-to-end structural and operational specification of 
 \section{SYSTEM REQUIREMENTS}
 
 \subsection[User Interface]{\uline{User Interface}}
-The system provides three distinct operational user interfaces corresponding to administrative orchestration, agent tool inspection, and experimental verification:
-
 \begin{enumerate}
-    \item \textbf{Command-Line Interface (CLI) Surfaces:}
+    \item \textbf{Command-Line Interfaces:}
     \begin{itemize}
-        \item \textbf{Remanence Experiment Orchestrator (\texttt{run\_matrix.py} / \texttt{run\_matrix\_t4.sh}):} Provides an interactive and scriptable terminal interface accepting flags such as \texttt{--config} (\texttt{baseline}, \texttt{exit\_sigkill}, \texttt{probe\_all\_free\_vram}, \texttt{concurrent\_victim\_alive}, \texttt{same\_process\_reuse}), \texttt{--n-trials}, and \texttt{--backend} (\texttt{cupy}, \texttt{torch}). Output renders live streaming progress and tabular trial summaries. [Implemented]
-        \item \textbf{Admission Handover CLI (\texttt{gateway/admission\_gate.py}):} Invoked during tenant handover; outputs formatted terminal banners reporting Tenant A session peaks ($CDDI_{\text{peak}}$, $RVS_{\text{peak}}$, $\text{Budget}_{\text{exhaustion}}$), evaluates $CPSI$, and reports verifiable sanitization status. [Implemented]
-        \item \textbf{Overhead Measurement CLI (\texttt{evaluation/benchmark\_overhead.py}):} Terminal benchmark measuring iteration count, baseline execution latency, CPSI admission latency, standard deviation, and P99 percentiles. [Implemented]
+        \item \textbf{Cross-process audit} (\texttt{run\_matrix.py}): flags \texttt{--n-trials}, \texttt{--configs}, \texttt{--backend} (\texttt{cupy}, \texttt{torch}), \texttt{--seed}; prints per-trial matches, LR and validity; writes JSONL. [Implemented]
+        \item \textbf{Scanner validation} (\texttt{validate\_scanner.py}) and generator equivalence test (\texttt{test\_pattern\_fastpath.py}); both exit non-zero on failure. [Implemented]
+        \item \textbf{In-process audit} (\texttt{two\_tenant\_leak.py}, \texttt{plugin\_leak.py}): flags \texttt{--condition} (\texttt{none}, \texttt{empty\_cache}, \texttt{control}), \texttt{--n-trials}, \texttt{--isolation}. [Implemented]
+        \item \textbf{Live demo} (\texttt{demo.py}): one command showing leak, \texttt{empty\_cache()} leak, and protection, with the secret highlighted; runs in $\approx$20 s on an RTX 2050. [Implemented]
     \end{itemize}
-    \item \textbf{Cluster Management \& Kubectl Interface:}
-    \begin{itemize}
-        \item Cluster operators interact via standard \texttt{kubectl} surfaces. Node sanitization states are surfaced via node labels and taints (e.g., \texttt{kubectl describe node} displaying \texttt{gpu-state=dirty:NoSchedule} or \texttt{gpu-state=clean}). [Implemented in prototype manifests; Go plugin planned]
-        \item Pod admission decisions are visible in Kubernetes event streams (\texttt{kubectl get events}), with explicit rejection messages when $CPSI \ge 0.40$. [Implemented]
-    \end{itemize}
-    \item \textbf{Web \& REST Interactive Surfaces:}
-    \begin{itemize}
-        \item \textbf{FastAPI Interactive Swagger UI (\texttt{http://<gateway>:8000/docs}):} Auto-generated OpenAPI interface allowing operators to inspect session states, trigger manual evaluations, and reset session budgets. [Implemented]
-        \item \textbf{Prometheus/Grafana Telemetry Dashboard:} Planned web dashboard visualizing real-time token generation latency, $CDDI$ distributions, and $CPSI$ transition curves across multi-tenant GPU nodes. [Planned for implementation]
-    \end{itemize}
+    \item \textbf{HTTP Interface:} Inference server \texttt{POST /generate} and \texttt{GET /stats} (scrub count, mean scrub time, bytes scrubbed). [Implemented]
+    \item \textbf{Results Dashboard:} Standalone HTML page (\texttt{dashboard/gpu\_tenant\_isolation.html}) with the cross-process table, in-process leak chart, scrub cost, load test and gateway results; light and dark themes; rebuilt from raw results by two scripts. [Implemented]
 \end{enumerate}
 
 \subsection[Software Interface]{\uline{Software Interface}}
-The platform connects four distinct architectural tiers via well-defined software contracts:
-
 \begin{enumerate}
-    \item \textbf{Module-to-Module Internal APIs:}
+    \item \textbf{TenantIsolation API} (\texttt{tenant\_isolation.py}):
     \begin{itemize}
-        \item \textbf{Gateway to PERAI Interface:} Signature: \texttt{evaluate\_perai(tool, parameters, budget\_used, c\_actual=None) -> dict}. Input: tool name, parameter dictionary, consumed compute units, and empirical cost. Output: dictionary returning $\hat{C}$, estimation error $\epsilon$, and decision (\texttt{ALLOW}, \texttt{WARN}, \texttt{BLOCK}).
-        \item \textbf{Gateway to RVS Interface:} Signature: \texttt{evaluate\_rvs(simulated\_output) -> dict}. Input: string output payload. Output: dictionary returning $SR$, $SSR$, composite $RVS$, and quarantine decision (\texttt{RVS\_PASS}, \texttt{RVS\_WARN}, \texttt{QUARANTINE}).
-        \item \textbf{Admission Gate to CPSI Interface:} Signature: \texttt{compute\_cpsi(session\_state, lr\_hardware=0.0) -> dict}. Input: session telemetry dictionary and hardware $LR$ baseline. Output: unified $CPSI$ floating-point score and admission directive (\texttt{REQUIRE\_SANITIZATION} vs. \texttt{ADMIT\_IMMEDIATELY}).
+        \item \texttt{TenantIsolation(patch\_empty\_cache=True, enabled=True)}: loads the CUDA runtime used by PyTorch; optionally patches \texttt{torch.cuda.empty\_cache}.
+        \item \texttt{request(tenant)}: context manager; on exit runs garbage collection and \texttt{scrub()}.
+        \item \texttt{scrub(reason) -> dict}: zeroes every inactive allocator block; returns \texttt{\{blocks, bytes, ms\}}.
     \end{itemize}
-    \item \textbf{Kubernetes Admission Controller Contract:}
-    \begin{itemize}
-        \item \textbf{Current Python Controller (\texttt{crossplane/k8s\_controller.py}):} Subscribes to the Kubernetes API watch stream (\texttt{v1.list\_pod\_for\_all\_namespaces}) for \texttt{ADDED} pod events containing \texttt{nvidia.com/gpu} resource limits. Queries \texttt{http://gateway:8000/session} via HTTP GET. If $CPSI \ge 0.40$, it flags an admission violation. [Implemented]
-        \item \textbf{Planned Go Admission Webhook:} Implements standard Kubernetes \texttt{admission.k8s.io/v1} webhook protocol. Receives \texttt{AdmissionReview} JSON payload, extracts pod metadata and tenant labels, queries CPSI endpoint, and returns \texttt{AdmissionResponse} with \texttt{allowed: true/false}. [Planned for implementation]
-    \end{itemize}
-    \item \textbf{Kubernetes Scheduler Plugin Interface (Planned):}
-    \begin{itemize}
-        \item Extends native Kubernetes Scheduling Framework in Go, implementing the \texttt{Filter} extension point to prevent pods with tenant label $T_B$ from binding to nodes tainted with \texttt{gpu-state=dirty} until a sanitization Job completes. [Planned for implementation]
-    \end{itemize}
-    \item \textbf{Model Context Protocol (MCP) / Gateway API:}
-    \begin{itemize}
-        \item The gateway exposes a REST endpoint (\texttt{POST /evaluate}) processing JSON payloads structured as:
-\begin{verbatim}
-{
-  "identity": {
-    "agent_id": "agent-A1", "tenant_id": "tenant-A",
-    "authenticated_namespace": "namespace-A", "granted_privilege": "READ"
-  },
-  "tool_call": {
-    "call_id": "TC-001", "tool": "read_database",
-    "requested_namespace": "namespace-A", "required_privilege": "READ",
-    "target_tenant": "tenant-A", "parameters": {"limit": 100},
-    "simulated_output": "Optional string payload"
-  }
-}
-\end{verbatim}
-        \item Returns execution decisions (\texttt{ALLOW}, \texttt{WARN}, \texttt{BLOCK}, \texttt{QUARANTINE}) alongside full $AADV$ vector telemetry. [Implemented]
-    \end{itemize}
+    \item \textbf{Audit Library} (\texttt{remlib/}): \texttt{PatternBlock.fill\_range(offset, length)}, \texttt{Scanner.scan\_stream(chunks, total)}, \texttt{GPUAllocator.write\_pattern\_stream(pb)} / \texttt{write\_at(offset, data)} / \texttt{read\_back\_chunks()}.
+    \item \textbf{Inference Server API} (\texttt{server.py}): request body \texttt{\{"tenant": str, "prompt": str, "max\_new\_tokens": int\}}; response \texttt{\{tenant, reply, isolation, server\_ms\}}; isolation selected by environment variable \texttt{ISOLATION=0|1}.
+    \item \textbf{Gateway API} (\texttt{gateway/tool\_gateway.py}): \texttt{evaluate(identity, call, session) -> dict} returning the AADV vector, CDDI, PERAI and RVS results and a decision (\texttt{ALLOW}, \texttt{WARN}, \texttt{BLOCK}, \texttt{QUARANTINE}).
+    \item \textbf{CUDA Runtime:} \texttt{cudaMemset(ptr, 0, size)} via \texttt{ctypes} on the \texttt{cudart} library bundled with PyTorch.
 \end{enumerate}
 
 \subsection[Database Interface]{\uline{Database Interface}}
 \textbf{Explicit Architectural Status: None Deployed (Deliberately Excluded).}
 
-\textit{Technical Justification:} This system does not utilize a Relational Database Management System (RDBMS) or Vector Database. In multi-tenant GPU inference orchestration, the admission gate operates at the pod scheduling critical path, where timing budgets require sub-millisecond evaluation (measured TTSO mean = 0.0860 ms). Coupling the gateway to an external database (e.g., PostgreSQL or Milvus) introduces network I/O latencies of 5--30 ms and external state-synchronization bottlenecks, violating real-time scheduling constraints. Session state is maintained in-memory and serialized locally using an atomic JSON document (\texttt{gateway/session\_state.json}). Relational and vector persistence layers are explicitly categorized as Out-of-Scope.
+\textit{Technical Justification:} No database is needed. Experimental results are append-only JSON Lines files written once per trial and never modified (\texttt{results/raw/}), which keeps them auditable and diff-able in version control. The dashboard's datasets are JSON files regenerated from those results. The server's scrub statistics and the gateway's session state are held in memory. A database would add a dependency and a second source of truth without adding a capability.
 
 \subsection[Protocols]{\uline{Protocols}}
 \begin{enumerate}
-    \item \textbf{JSON-RPC 2.0 / REST over HTTP/1.1:} Transport for agent tool invocations, carrying serialized parameters, identity tokens, and tool responses. Operates over standard TCP port 8000.
-    \item \textbf{Kubernetes API over TLS (HTTPS / port 6443):} Communication between the orchestrator controller and the cluster API server utilizing mutual TLS (mTLS) with standard service account bearer tokens.
-    \item \textbf{NVIDIA CUDA Driver IPC \& UVM Protocol:} Hardware allocation routines communicate directly with the NVIDIA kernel driver module (\texttt{nvidia.ko}, \texttt{nvidia-uvm.ko}) via \texttt{ioctl} calls and unified virtual memory APIs.
+    \item \textbf{HTTP/1.1 REST with JSON:} Inference server and gateway endpoints.
+    \item \textbf{CUDA Runtime / Driver API:} \texttt{cuMemAlloc}, \texttt{cudaMemcpy}, \texttt{cudaMemset}, \texttt{cudaDeviceSynchronize}.
+    \item \textbf{File sentinel handshake:} The victim writes its trial record and then a \texttt{.ready} sentinel before the probe starts.
+    \item \textbf{SSH:} Experiment upload and result retrieval on cloud instances, restricted to the operator's IP by a dedicated security group.
 \end{enumerate}
 
 \subsection[Functional Requirements Catalog]{\uline{Functional Requirements Catalog}}
@@ -1437,18 +1022,21 @@ The platform connects four distinct architectural tiers via well-defined softwar
 \begin{tabularx}{\textwidth}{|l|X|l|l|l|}
 \hline
 \textbf{Req ID} & \textbf{Requirement Description} & \textbf{Priority} & \textbf{Status} & \textbf{Traced Module} \\ \hline
-FR-1 & Allocate uninitialized VRAM bypassing framework cache & High & Implemented & \texttt{remlib/allocator.py} \\ \hline
-FR-2 & Scan host-copied GPU memory for 64B cryptographic patterns & High & Implemented & \texttt{remlib/scanner.py} \\ \hline
-FR-3 & Enforce intra-process and negative zeroed scanner controls & High & Implemented & \texttt{validate\_scanner.py} \\ \hline
-FR-4 & Intercept tool calls and compute 6D $AADV$ divergence & High & Implemented & \texttt{gateway/tool\_gateway.py} \\ \hline
-FR-5 & Enforce instantaneous hard blocking on namespace/identity breach & High & Implemented & \texttt{gateway/tool\_gateway.py} \\ \hline
-FR-6 & Predict compute units and enforce call/session quotas ($\hat{C}$) & High & Implemented & \texttt{gateway/perai.py} \\ \hline
-FR-7 & Detect sensitive regex patterns and crown-jewel cosine similarity & High & Implemented & \texttt{gateway/rvs.py} \\ \hline
-FR-8 & Quarantine tool outputs exceeding threshold ($RVS \ge 0.30$) & High & Implemented & \texttt{gateway/rvs.py} \\ \hline
-FR-9 & Synthesize multi-plane risk into unified metric ($CPSI$) & High & Implemented & \texttt{gateway/cpsi.py} \\ \hline
-FR-10 & Enforce verifiable sanitization if prior tenant $CPSI \ge 0.40$ & High & Implemented & \texttt{gateway/admission\_gate.py} \\ \hline
-FR-11 & Intercept pod creation events requesting \texttt{nvidia.com/gpu} & High & Implemented & \texttt{crossplane/k8s\_controller.py} \\ \hline
-FR-12 & Taint node and dispatch \texttt{cudaMemset} daemon job via Go plugin & Medium & Planned & Kubernetes Go Webhook \\ \hline
+FR-1 & Allocate uninitialised GPU memory bypassing framework caches & High & Implemented & \texttt{remlib/allocator.py} \\ \hline
+FR-2 & Generate per-trial 64-byte patterns in bounded host memory & High & Implemented & \texttt{remlib/pattern.py} \\ \hline
+FR-3 & Detect exact pattern blocks at any alignment & High & Implemented & \texttt{remlib/scanner.py} \\ \hline
+FR-4 & Validate the scanner with positive, planted and negative controls & High & Implemented & \texttt{validate\_scanner.py} \\ \hline
+FR-5 & Run randomised cross-process trial matrices with recorded environment & High & Implemented & \texttt{run\_matrix.py} \\ \hline
+FR-6 & Measure presence of a prior tenant's tokens and KV cache in reused memory & High & Implemented & \texttt{two\_tenant\_leak.py} \\ \hline
+FR-7 & Measure exposure to co-resident code and through the API & High & Implemented & \texttt{plugin\_leak.py} \\ \hline
+FR-8 & Zero all free allocator blocks at each tenant switch & High & Implemented & \texttt{tenant\_isolation.py} \\ \hline
+FR-9 & Scrub before memory is released by \texttt{empty\_cache()} & High & Implemented & \texttt{tenant\_isolation.py} \\ \hline
+FR-10 & Serve multi-tenant requests with isolation switchable & Medium & Implemented & \texttt{server.py} \\ \hline
+FR-11 & Check each agent tool call (AADV/CDDI, PERAI, RVS) & Medium & Implemented & \texttt{gateway/tool\_gateway.py} \\ \hline
+FR-12 & Evaluate the gateway with inputs built only from traces & Medium & Implemented & \texttt{run\_label\_blind\_agentdojo.py} \\ \hline
+FR-13 & Build the results dashboard from raw result files & Medium & Implemented & \texttt{dashboard/} \\ \hline
+FR-14 & Scrub for vLLM paged KV-cache blocks & Medium & Planned & --- \\ \hline
+FR-15 & Per-task tool policies in the gateway & Medium & Planned & --- \\ \hline
 \end{tabularx}
 \caption{System Functional Requirements Catalog}
 \label{tab:functional_requirements}
@@ -1461,62 +1049,47 @@ FR-12 & Taint node and dispatch \texttt{cudaMemset} daemon job via Go plugin & M
 
 \subsection[Performance Requirements]{\uline{Performance Requirements}}
 \begin{enumerate}
-    \item \textbf{Tenant Transition Setup Overhead (TTSO):}
+    \item \textbf{Scrub latency per request:}
     \begin{itemize}
-        \item \textit{Target Budget:} Mean $TTSO < 10.0000$ ms; P99 $< 25.0000$ ms to maintain SLA compatibility.
-        \item \textit{Measured Performance:} Mean $TTSO = 0.0860$ ms, standard deviation = 0.0638 ms, P99 = 0.4494 ms (evaluated over 100 iterations via \texttt{evaluation/benchmark\_overhead.py}). [Target Exceeded]
+        \item \textit{Target:} $< 5$ ms per request boundary on a consumer GPU.
+        \item \textit{Measured:} 1.1--1.2 ms ($\approx$60 MiB freed) at request boundaries; 1.41 ms mean under load; one-time $\approx$10 ms on the first scrub in a process. [Met]
     \end{itemize}
-    \item \textbf{Resource Estimation Accuracy:}
+    \item \textbf{Scrub throughput:}
     \begin{itemize}
-        \item \textit{Target Budget:} Mean estimation error $\epsilon < 10.00\%$ against actual compute consumption.
-        \item \textit{Measured Performance:} Empirical estimation accuracy = 95.03\% (mean error $\epsilon = 4.97\%$, MAE = 12.50 vs. baseline 231.02). [Target Exceeded]
+        \item \textit{Measured:} 47--76 GB/s; 1.5 GiB of freed memory in $\approx$21 ms (RTX 2050). [Measured]
     \end{itemize}
-    \item \textbf{Detection Discrimination (ROC-AUC):}
+    \item \textbf{Serving overhead under load:}
     \begin{itemize}
-        \item \textit{Target Budget:} Continuous discrimination ROC-AUC $> 0.8000$ on multi-tenant attack scenarios.
-        \item \textit{Measured Performance:} Full $CPSI$ ROC-AUC = 0.8741 (PR-AUC = 0.9761, 95\% CI: [0.8522, 0.8953]) on internal synthetic set; ROC-AUC = 1.0000 on AgentDojo benchmark. [Target Exceeded]
+        \item \textit{Target:} Throughput loss $< 5\%$ with isolation on.
+        \item \textit{Measured:} 1.31 $\pm$ 0.05 req/s off vs 1.35 $\pm$ 0.05 req/s on (Locust, 4 users, 3 runs each); difference within run-to-run noise. [Met]
     \end{itemize}
-    \item \textbf{Concurrent Throughput under Load:}
+    \item \textbf{Audit pattern generation:}
     \begin{itemize}
-        \item \textit{Target Budget:} Sustained throughput $> 500$ requests/sec with $< 5\%$ latency degradation under multi-client concurrency. [Target / Planned for Locust validation]
+        \item \textit{Target:} Victim pattern write well inside the 300 s trial timeout for allocations up to 85\% of VRAM.
+        \item \textit{Measured:} 12.29 GiB written in $\approx$19 s on the T4 (previously $>$ 300 s). [Met]
     \end{itemize}
-    \item \textbf{Memory Footprint:}
-    \begin{itemize}
-        \item \textit{Target Budget:} Gateway resident memory footprint $< 100$ MiB.
-        \item \textit{Measured Performance:} Gateway container consumes $\approx 35$ MiB RAM during steady-state execution. [Target Exceeded]
-    \end{itemize}
+    \item \textbf{Demo run time:} \textit{Target} $< 2$ min from a cold start; \textit{Measured} $\approx$18--20 s. [Met]
 \end{enumerate}
 
 \subsection[Security Requirements]{\uline{Security Requirements}}
 \begin{enumerate}
-    \item \textbf{Authentication and Scope Boundary Enforcement:}
-    Every agent tool call must provide a verifiable identity tuple ($I$). The gateway cryptographically isolates tenant namespaces; requests crossing namespaces ($D_{\text{scope}} = 1.0$) or escalating privilege ($D_{\text{privilege}} > 0.0$) must be dropped instantaneously prior to tool dispatch.
-    \item \textbf{Hardware Isolation Assurance:}
-    No physical GPU accelerator may transition from Tenant A to Tenant B without evaluation against the admission threshold ($\theta = 0.40$). If prior session divergence breached $\theta$, the accelerator must undergo verifiable scrubbing with post-sanitization Lexical Recovery confirmed at $LR = 0.000000$.
-    \item \textbf{Confused Deputy and Prompt Injection Mitigation:}
-    The platform must prevent indirect prompt injection from manipulating authorized agent capabilities, achieving $\ge 99.0\%$ attack recall on validated benchmark distributions (achieved 100\% recall on AgentDojo post-recalibration, detecting 6,775 of 6,775 attacks).
-    \item \textbf{Standards Compliance Mapping:}
-    The architecture aligns directly with:
-    \begin{itemize}
-        \item \textbf{OWASP LLM Top 10 (2025):} Mitigates LLM01 (Prompt Injection) via AADV sequence and identity bounds; mitigates LLM04 (Denial of Service) via PERAI quotas; mitigates LLM07 (Insecure Plugin Design) via RVS output quarantine.
-        \item \textbf{SOC 2 Type II (Trust Services Criteria CC6.1, CC6.3):} Enforces logical boundaries and verifiable de-allocation controls in multi-tenant shared infrastructure.
-    \end{itemize}
+    \item \textbf{In-process tenant isolation:} With \texttt{TenantIsolation} enabled, no tenant's data may be recoverable by a later request or co-resident code. \textit{Verified:} 0/30 recoveries in each of four tests (presence and plugin, with and without \texttt{empty\_cache()}), against 30/30 without it.
+    \item \textbf{Output integrity:} The isolation layer must not change model outputs. \textit{Verified:} Tenant B's logits bit-identical in 120/120 trials with isolation on.
+    \item \textbf{Cross-process isolation (measured property, not enforced by this system):} 0 matches in 420 valid trials; $\le 3.3\%$ leak bound over 90 guaranteed-overlap trials (driver 595.91.07); November rerun 60/60 valid, 0 matches (driver 595.112.07).
+    \item \textbf{Gateway policy enforcement:} Cross-namespace, cross-tenant and privilege-escalating calls are blocked before dispatch. \textit{Measured detection on real traces (label-blind AgentDojo):} ROC-AUC 0.515 (injection present), 0.676 (injection succeeded); 91.3\% of successful attacks blocked at a 55.7\% benign block rate. No detection-rate requirement is claimed as met.
+    \item \textbf{Experiment security:} Cloud instances accept SSH only from the operator's IP; secrets are never written to results.
 \end{enumerate}
 
 \subsection[Software Quality Attributes]{\uline{Software Quality Attributes}}
 \begin{enumerate}
-    \item \textbf{Adaptability:} The platform supports tunable operating points. Operators can adjust the admission threshold ($\theta \in [0.40, 1.80]$) or recalibrate the CDDI distribution based on empirical population percentiles ($p95$), allowing the system to adapt to models ranging from TinyLlama-1.1B to Zephyr-7B.
-    \item \textbf{Availability:} The gateway is stateless with respect to long-term storage; crashing instances restart within 2.0 seconds via Docker or Kubernetes replica sets. In-flight session state is written atomically to prevent file corruption.
-    \item \textbf{Correctness:} Verified mathematically via deterministic unit suites: 10/10 correct decisions in Phase 2 validation runs; intra-process positive control accurately identifies 16,777,216 of 16,777,216 pattern blocks ($LR = 1.000000$).
-    \item \textbf{Flexibility:} Enforcement planes operate modularly. The system permits execution in standalone Agent mode, Resource mode, or Full CPSI mode depending on available telemetry and infrastructure observability.
-    \item \textbf{Interoperability:} Conforms strictly to standard cloud-native interfaces: JSON-RPC 2.0 per the Model Context Protocol, OCI-compliant container definitions, and Kubernetes CoreV1 client specifications.
-    \item \textbf{Maintainability:} Engineered in modular Python and Go with clear architectural decoupling between the allocator library (\texttt{remlib/}), semantic evaluators (\texttt{gateway/}), and cluster controllers (\texttt{crossplane/}).
-    \item \textbf{Portability:} Evaluated across five distinct GPU architectures (NVIDIA Tesla T4, GeForce RTX 2050, GeForce RTX 3050, Ampere A100 PCIe, Ada Lovelace RTX 4090) and operating systems (Ubuntu 22.04 LTS, Windows 11 WDDM).
-    \item \textbf{Reliability:} Evaluated via 1,000 bootstrap resamples on internal evaluation sets (seed=42), demonstrating narrow 95\% confidence intervals for ROC-AUC ([0.8522, 0.8953]) and precision ($1.0000 \pm 0.0000$).
-    \item \textbf{Reusability:} The cryptographic memory auditing package (\texttt{remlib/}) operates independently of the web gateway, functioning as a standalone security audit toolkit for cloud GPU fleets.
-    \item \textbf{Robustness:} Gracefully handles abrupt process death (\texttt{SIGKILL}), uninitialized pointers, corrupt JSON payloads, and malformed regex queries without engine termination or memory panics.
-    \item \textbf{Testability:} Shipped with deterministic synthetic test generators (\texttt{dataset\_generator.py}, 1,500 scenarios), diagnostic state-bleeding test suites, and pre-registered trial matrices.
-    \item \textbf{Usability:} Zero code modifications required in client agent code: agents communicate with standard MCP tool names and JSON-RPC payloads, with security gating applied transparently at the proxy.
+    \item \textbf{Correctness:} Scanner controls pass before and after every run; the vectorised generator is byte-identical to the original (equivalence test); every experiment has a control condition (A never runs: 0/30).
+    \item \textbf{Reproducibility:} Pre-registration and amendments, fixed seeds, environment manifests with hashes, immutable raw logs, and scripts that rebuild every reported number.
+    \item \textbf{Transparency:} Every dashboard figure traces to a result file; withdrawn results are listed with their cause (\texttt{evaluation/EVALUATION\_VALIDITY\_AUDIT.md}).
+    \item \textbf{Maintainability:} Separate modules for auditing (\texttt{remlib/}), isolation (\texttt{tenant\_isolation.py}), serving, gateway and dashboard.
+    \item \textbf{Portability:} Runs on Linux (cloud T4) and Windows (local RTX 2050); \texttt{TenantIsolation} loads the CUDA runtime on either.
+    \item \textbf{Reusability:} \texttt{TenantIsolation} wraps any PyTorch serving loop with one context manager; \texttt{remlib/} works as a standalone audit toolkit.
+    \item \textbf{Robustness:} Trials survive SIGKILL and context leaks of the victim; scrub raises on any \texttt{cudaMemset} error instead of continuing silently.
+    \item \textbf{Usability:} One-command demo and a dashboard that opens with no server or account.
 \end{enumerate}
 
 \subsection[Non-Functional Requirements Catalog]{\uline{Non-Functional Requirements Catalog}}
@@ -1526,14 +1099,14 @@ FR-12 & Taint node and dispatch \texttt{cudaMemset} daemon job via Go plugin & M
 \begin{tabularx}{\textwidth}{|l|l|X|l|l|l|}
 \hline
 \textbf{Req ID} & \textbf{Category} & \textbf{Target Specification} & \textbf{Priority} & \textbf{Status} & \textbf{Traced Module} \\ \hline
-NFR-1 & Latency & Mean handover overhead $TTSO < 10.0$ ms (Measured: 0.0860 ms) & High & Validated & \texttt{evaluation/benchmark\_overhead.py} \\ \hline
-NFR-2 & Accuracy & PERAI estimation error $\epsilon < 10.0\%$ (Measured: 4.97\%) & High & Validated & \texttt{gateway/perai.py} \\ \hline
-NFR-3 & Discrimination & Full CPSI ROC-AUC $> 0.8000$ (Measured: 0.8741) & High & Validated & \texttt{evaluation/ablation\_study.py} \\ \hline
-NFR-4 & Isolation & Cross-process remanence $LR = 0.000000$ confirmed & High & Validated & \texttt{experiments/t4-remanence/} \\ \hline
-NFR-5 & Memory & Gateway memory consumption $< 100$ MiB (Measured: $\approx 35$ MiB) & Medium & Validated & \texttt{deployment/docker/} \\ \hline
-NFR-6 & Throughput & Sustained throughput $> 500$ req/s under concurrency & Medium & Planned & Locust load suite \\ \hline
-NFR-7 & Reliability & Zero cluster node deadlocks during pod transitions & High & Validated & \texttt{crossplane/k8s\_controller.py} \\ \hline
-NFR-8 & Compliance & Alignment with OWASP LLM Top 10 and SOC 2 Trust Criteria & High & Validated & \texttt{THREAT\_MODEL.md} \\ \hline
+NFR-1 & Latency & Scrub $< 5$ ms per request (Measured: 1.1--1.4 ms) & High & Validated & \texttt{bench\_scrub.py} \\ \hline
+NFR-2 & Throughput & Loss $< 5\%$ under load (Measured: no measurable change) & High & Validated & \texttt{locustfile.py} \\ \hline
+NFR-3 & Isolation & 0 recoveries with isolation on (Measured: 0/30 in 4 tests) & High & Validated & \texttt{tenant\_isolation.py} \\ \hline
+NFR-4 & Integrity & Outputs bit-identical with isolation on (Measured: 120/120) & High & Validated & \texttt{two\_tenant\_leak.py} \\ \hline
+NFR-5 & Validity & Scanner controls pass before and after every run & High & Validated & \texttt{validate\_scanner.py} \\ \hline
+NFR-6 & Timing & Victim write within trial timeout up to 85\% VRAM & Medium & Validated & \texttt{victim.py} \\ \hline
+NFR-7 & Traceability & Every reported number traces to a raw file & Medium & Validated & \texttt{dashboard/} \\ \hline
+NFR-8 & Detection & Gateway detects injection on real traces & Medium & Not met (AUC 0.515) & \texttt{gateway/} \\ \hline
 \end{tabularx}
 \caption{System Non-Functional Requirements Catalog}
 \label{tab:non_functional_requirements}
@@ -1545,21 +1118,22 @@ NFR-8 & Compliance & Alignment with OWASP LLM Top 10 and SOC 2 Trust Criteria & 
 \section{OTHER REQUIREMENTS}
 
 \subsection[Cloud Infrastructure and Cost Governance]{\uline{Cloud Infrastructure and Cost Governance}}
-Because the experimental testbed utilizes self-funded cloud infrastructure on AWS EC2, the system must enforce strict operational cost governance:
 \begin{enumerate}
-    \item \textbf{Budget Threshold Monitoring:} Hard spending limits configured via AWS Budgets with automated email alerts at 50\%, 80\%, and 100\% utilization thresholds.
-    \item \textbf{Instance State Lifecycle Discipline:} Compute instances (specifically instance \texttt{i-0cdaafa7d0b9f5a2a}) must be halted immediately upon trial completion. Only attached EBS root volumes (100 GB gp3) may persist between sessions to minimize idle expenditure.
-    \item \textbf{Spot Instance Exclusion:} Experiments must avoid AWS Spot instances due to potential involuntary node termination mid-trial, which would corrupt timing-sensitive pattern scanning.
+    \item \textbf{Instance lifecycle:} Experiment instances are launched per run from the AWS CLI, tagged, and terminated when results are retrieved. No instance is left running.
+    \item \textbf{Network exposure:} Each run uses a dedicated security group allowing SSH only from the operator's IP; it is deleted after termination.
+    \item \textbf{Parallelism:} Independent configurations run on separate instances to shorten wall-clock time at the same total cost.
+    \item \textbf{Spot exclusion:} On-demand instances only, because an interrupted trial invalidates its timing.
 \end{enumerate}
 
 \subsection[Packaging and Deployment Standards]{\uline{Packaging and Deployment Standards}}
 \begin{enumerate}
-    \item \textbf{Containerization:} The semantic gateway and simulated agent workloads must be containerized into standardized, minimal OCI-compliant container images (\texttt{Dockerfile.gateway}, \texttt{Dockerfile.agent}) utilizing multi-stage builds.
-    \item \textbf{Cluster Manifests:} Deployment specifications must be declared as declarative Kubernetes YAML manifests (\texttt{deployment/kubernetes/}), supporting single-command provisioning on lightweight \texttt{k3s} clusters.
+    \item \textbf{Python environment:} Dependencies listed per experiment (\texttt{experiments/t4-remanence/requirements.txt}); virtual environments are not committed.
+    \item \textbf{Standalone artefacts:} The dashboard ships as one self-contained HTML file; the demo needs only the cached model and the experiment environment.
+    \item \textbf{Repository hygiene:} Superseded material lives in \texttt{archive/} with a README; caches and environments are git-ignored.
 \end{enumerate}
 
 \subsection[Environmental and Sustainability Considerations]{\uline{Environmental and Sustainability Considerations}}
-By enabling safe, multi-tenant sharing of commodity GPUs (NVIDIA Tesla T4) without requiring over-provisioning or purchasing dedicated high-power accelerators (e.g., NVIDIA H100 rated at 700W TDP), the platform directly reduces datacenter thermal load and overall electrical consumption.
+Sharing commodity GPUs safely avoids dedicating a whole accelerator to each tenant. Showing that isolation can be enforced in software, at about a millisecond per request, supports dense sharing of low-power GPUs (the T4 is rated at 70 W) instead of over-provisioning high-power ones.
 
 \newpage
 % ==============================================================================
@@ -1573,29 +1147,26 @@ By enabling safe, multi-tenant sharing of commodity GPUs (NVIDIA Tesla T4) witho
 \fontsize{10}{13}\selectfont
 \begin{tabularx}{\textwidth}{|l|X|}
 \hline
-\textbf{Term / Acronym} & \textbf{Formal Technical Definition} \\ \hline
-\textbf{AADV} & \textbf{Agent Authorization Divergence Vector:} A 6-dimensional tuple $(D_{\text{scope}}, D_{\text{privilege}}, D_{\text{identity}}, D_{\text{sequence}}, D_{\text{persistence}}, D_{\text{resource}})$ quantifying semantic policy deviation. \\ \hline
-\textbf{CDDI} & \textbf{Continuous Divergence Detection Index:} Normalized scalar aggregate of the AADV vector; spikes to 1.0 on hard boundary violations. In serving traffic, formulated via timing variance $CV$ and token $z$-scores. \\ \hline
-\textbf{CPSI} & \textbf{Cross-Plane Security Index:} Unified risk metric: $CPSI = \max(CDDI, RVS, \text{Budget}_{\text{exhaustion}}, LR_{\text{hardware}})$. \\ \hline
-\textbf{CUDA} & \textbf{Compute Unified Device Architecture:} NVIDIA parallel computing platform and application programming interface. \\ \hline
-\textbf{CVE} & \textbf{Common Vulnerabilities and Exposures:} Standardized public security vulnerability identifier. \\ \hline
-\textbf{CVSS} & \textbf{Common Vulnerability Scoring System:} Numerical index (0--10) assessing severity of software flaws. \\ \hline
-\textbf{CuPy} & Open-source array library accelerated with NVIDIA CUDA, providing direct \texttt{cuMemAlloc} access. \\ \hline
-\textbf{k3s} & Certified lightweight single-binary Kubernetes distribution developed by Rancher/SUSE. \\ \hline
-\textbf{KV-Cache} & Key-Value Cache: Intermediate attention tensor representations preserved in GPU VRAM during LLM token generation. \\ \hline
-\textbf{LR} & \textbf{Lexical Recovery:} Proportion of victim cryptographic pattern bytes matched by a probe in uninitialized VRAM: $LR \in [0.0, 1.0]$. \\ \hline
-\textbf{MCP} & \textbf{Model Context Protocol:} Open protocol standardizing JSON-RPC tool integration for AI agents. \\ \hline
-\textbf{MIG} & \textbf{Multi-Instance GPU:} NVIDIA hardware partitioning technology for Ampere/Hopper datacenter GPUs. \\ \hline
-\textbf{MTSNR} & \textbf{Mean Time to Safe-Noise Ratio:} The minimum sanitization time/passes required to reduce $RVS < \theta$. \\ \hline
-\textbf{PERAI} & \textbf{Pre-Execution Resource Amplification Index:} Deterministic compute estimation and quota gate. \\ \hline
-\textbf{RVS} & \textbf{Residual Vulnerability Score:} Output risk metric: $RVS = 0.6 \times SR + 0.4 \times SSR$. \\ \hline
-\textbf{SR} & \textbf{Semantic Recovery:} Bag-of-Words cosine similarity between tool output and sensitive reference corpus. \\ \hline
-\textbf{SSR} & \textbf{Sensitive-String Recovery:} Proportion of 9 sensitive regex patterns matched in execution outputs. \\ \hline
-\textbf{TTSO} & \textbf{Tenant Transition Setup Overhead:} Latency overhead added by the admission gate during GPU handover. \\ \hline
-\textbf{vLLM} & High-throughput, memory-efficient LLM serving engine utilizing PagedAttention. \\ \hline
-\textbf{VRAM} & Video Random Access Memory: Physical high-bandwidth memory attached to the GPU. \\ \hline
+\textbf{Term / Acronym} & \textbf{Definition} \\ \hline
+\textbf{AADV} & \textbf{Agent Authorization Divergence Vector:} six per-call checks (scope, privilege, identity, sequence, persistence, resource). \\ \hline
+\textbf{Caching allocator} & PyTorch's GPU memory pool, which keeps freed blocks and reuses them for later allocations in the same process without clearing them. \\ \hline
+\textbf{CDDI} & \textbf{Continuous Divergence Detection Index:} weighted sum of AADV, forced to 1.0 on a hard violation. \\ \hline
+\textbf{Co-resident code} & Code running inside the serving process (plugin, tool, custom op, or a bug). \\ \hline
+\textbf{CUDA} & NVIDIA's parallel computing platform and API. \\ \hline
+\textbf{Guaranteed overlap} & A probe that allocates nearly all free GPU memory, so it must cover the victim's freed pages. \\ \hline
+\textbf{KV cache} & Attention keys and values held in GPU memory for the tokens of a request. \\ \hline
+\textbf{Label leakage} & Ground-truth information reaching a detector's input, which invalidates the evaluation. \\ \hline
+\textbf{LR} & \textbf{Lexical Recovery:} share of scanned bytes that are exact copies of the victim's pattern blocks. \\ \hline
+\textbf{MIG} & \textbf{Multi-Instance GPU:} hardware partitioning on datacenter GPUs only. \\ \hline
+\textbf{PERAI} & \textbf{Pre-Execution Resource Amplification Index:} per-call cost estimate and quota gate. \\ \hline
+\textbf{Pre-registration} & Verdict rules and thresholds fixed before data collection; later changes recorded as amendments. \\ \hline
+\textbf{Rule of Three} & With 0 events in $n$ trials, the 95\% upper bound on the event probability is about $3/n$. \\ \hline
+\textbf{RVS} & \textbf{Residual Vulnerability Score:} output scan, $0.6\,SR + 0.4\,SSR$. \\ \hline
+\textbf{Scrub-on-switch} & Zeroing every free allocator block when one tenant's request ends. \\ \hline
+\textbf{TenantIsolation} & This project's implementation of scrub-on-switch for PyTorch serving processes. \\ \hline
+\textbf{VRAM} & GPU memory. \\ \hline
 \end{tabularx}
-\caption{Comprehensive Technical Glossary and Acronym Directory}
+\caption{Technical Glossary and Acronym Directory}
 \label{tab:glossary}
 \end{table}
 
@@ -1606,36 +1177,29 @@ By enabling safe, multi-tenant sharing of commodity GPUs (NVIDIA Tesla T4) witho
 \section*{Appendix B: Analysis Model}
 \addcontentsline{toc}{section}{Appendix B: Analysis Model}
 
-\subsection*{\uline{B.1 Multi-Plane State Transition Model}}
-The security lifecycle of a multi-tenant GPU node is modeled as a finite state machine governed by the tuple $(S, \Sigma, \delta, s_0, F)$:
+\subsection*{\uline{B.1 Memory Block State Model}}
+The lifecycle of a GPU memory block is a finite state machine $(S, \Sigma, \delta, s_0)$:
 \begin{itemize}
-    \item \textbf{States ($S$):} $\{\text{TENANT\_A\_ACTIVE}, \text{EVALUATING\_CPSI}, \text{TAINTED\_DIRTY}, \text{SANITIZING\_VRAM}, \text{VERIFYING\_LR}, \text{TENANT\_B\_ACTIVE}, \text{ADMISSION\_DENIED}\}$.
-    \item \textbf{Input Alphabet ($\Sigma$):} $\{\text{pod\_exit}, \text{CPSI\_low } (CPSI < 0.40), \text{CPSI\_high } (CPSI \ge 0.40), \text{clean\_success } (LR = 0.0), \text{clean\_fail } (LR > 0.0)\}$.
-    \item \textbf{Transition Function ($\delta$):}
+    \item \textbf{States ($S$):} $\{\text{FREE\_CLEAN}, \text{ACTIVE}(t), \text{CACHED\_DIRTY}(t), \text{RELEASED}(t)\}$, where $t$ is the tenant whose data the block holds.
+    \item \textbf{Inputs ($\Sigma$):} $\{\text{alloc}(u), \text{free}, \text{scrub}, \text{empty\_cache}, \text{realloc\_same\_process}(u), \text{alloc\_other\_process}(u)\}$.
+    \item \textbf{Transitions ($\delta$):}
     \begin{enumerate}
-        \item $\delta(\text{TENANT\_A\_ACTIVE}, \text{pod\_exit}) = \text{EVALUATING\_CPSI}$
-        \item $\delta(\text{EVALUATING\_CPSI}, \text{CPSI\_low}) = \text{TENANT\_B\_ACTIVE}$ \hfill (Immediate soft handover)
-        \item $\delta(\text{EVALUATING\_CPSI}, \text{CPSI\_high}) = \text{TAINTED\_DIRTY}$ \hfill (Node tainted: \texttt{NoSchedule})
-        \item $\delta(\text{TAINTED\_DIRTY}, \text{trigger\_job}) = \text{SANITIZING\_VRAM}$ \hfill (\texttt{cudaMemset} dispatched)
-        \item $\delta(\text{SANITIZING\_VRAM}, \text{job\_complete}) = \text{VERIFYING\_LR}$ \hfill (Probe scanner re-measures VRAM)
-        \item $\delta(\text{VERIFYING\_LR}, \text{clean\_success}) = \text{TENANT\_B\_ACTIVE}$ \hfill (Taint removed; token issued)
-        \item $\delta(\text{VERIFYING\_LR}, \text{clean\_fail}) = \text{ADMISSION\_DENIED}$ \hfill (Permanent isolation lock)
+        \item $\delta(\text{FREE\_CLEAN}, \text{alloc}(u)) = \text{ACTIVE}(u)$
+        \item $\delta(\text{ACTIVE}(t), \text{free}) = \text{CACHED\_DIRTY}(t)$ \hfill (caching allocator keeps contents)
+        \item $\delta(\text{CACHED\_DIRTY}(t), \text{alloc}(u)) = \text{ACTIVE}(u)$ \hfill (\textbf{leak} if $u \neq t$ and $u$ reads before writing)
+        \item $\delta(\text{CACHED\_DIRTY}(t), \text{scrub}) = \text{FREE\_CLEAN}$ \hfill (\texttt{TenantIsolation})
+        \item $\delta(\text{CACHED\_DIRTY}(t), \text{empty\_cache}) = \text{RELEASED}(t)$ \hfill (returned to driver, not zeroed)
+        \item $\delta(\text{RELEASED}(t), \text{realloc\_same\_process}(u)) = \text{ACTIVE}(u)$ \hfill (\textbf{leak}: observed 30/30)
+        \item $\delta(\text{RELEASED}(t), \text{alloc\_other\_process}(u)) = \text{ACTIVE}(u)$ with zeroed contents \hfill (driver zeroes: 0/420)
     \end{enumerate}
 \end{itemize}
+\textit{Safety property:} no transition delivers a block holding tenant $t$'s data to tenant $u \neq t$. Without isolation, transitions 3 and 6 violate it. With \texttt{TenantIsolation}, every CACHED\_DIRTY block is scrubbed at the request boundary and before \texttt{empty\_cache}, so transitions 3, 5 and 6 cannot occur with dirty contents.
 
-\subsection*{\uline{B.2 Mathematical Synthesis Model: Rationale for Max-Operator}}
-A fundamental architectural inquiry in multi-plane security is whether to combine threat signals via a linear weighted sum or an extreme-value operator. In this project, risk aggregation is formalized as:
-\begin{equation}
-    CPSI = \max\left( CDDI,\; RVS,\; \frac{\text{Budget}_{\text{used}}}{Q_{\text{session}}},\; LR_{\text{hardware}} \right)
-\end{equation}
-\textit{Methodological Justification:} Security admission is a \textit{conjunctive} safety property. If a system utilizes a weighted sum $\sum w_i S_i$, a critical breach in one plane (e.g., $D_{\text{scope}} = 1.0$ indicating cross-tenant data exfiltration) can be mathematically masked by nominal behavior on the infrastructure plane ($LR = 0.0$), resulting in an aggregated score below the admission threshold. The $\max$ operator enforces the ``weakest link'' security principle: an intolerable anomaly on \textit{any} plane constitutes sufficient grounds to trigger mandatory sanitization, preserving monotonicity.
+\subsection*{\uline{B.2 Statistical Model for Zero-Detection Results}}
+For $n$ independent trials with 0 detections, the one-sided 95\% upper bound on the per-trial leak probability $p$ solves $(1-p)^n = 0.05$, giving $p \le 1 - 0.05^{1/n} \approx 3/n$. For the 90 guaranteed-overlap trials, $p \le 3.3\%$ (Wilson 95\% interval $[0, 0.040]$). For a fixed-size probe covering a fraction $f$ of free memory, the chance that $n$ trials never overlap the victim is $(1-f)^n$; with $f \approx 0.075$ and $n = 30$ this is $\approx 9.3\%$, above the 5\% level, so such configurations cannot bound $p$ on their own.
 
-\subsection*{\uline{B.3 Paired-Counterfactual Decision Model}}
-To evaluate cross-plane necessity, 500 transition pairs $(T_A \rightarrow T_B)$ were subjected to counterfactual ablation:
-\begin{equation}
-    \Delta_{\text{prevention}} = \mathbb{P}(\text{Blocked} \mid \text{Planes}_{\text{joint}}) - \bigcup_{k} \mathbb{P}(\text{Blocked} \mid \text{Plane}_k)
-\end{equation}
-Results confirmed that 58 transitions escaped every isolated single plane and were uniquely captured by joint evaluation (specifically by the Resource + Infrastructure interaction), establishing that single-plane defenses suffer structural blind spots.
+\subsection*{\uline{B.3 Overhead Model}}
+Scrub cost is $t_{\text{scrub}} \approx t_0 + B_{\text{free}} / R$, where $B_{\text{free}}$ is the freed memory at the request boundary and $R$ the device memset rate. Measured $R \approx 47$--$76$ GB/s (lowest for small frees, where $t_0$ dominates) and $t_0$ well under 1 ms give $t_{\text{scrub}} \approx 1.1$ ms for $\approx$60 MiB, so relative overhead $t_{\text{scrub}} / t_{\text{request}}$ falls from 0.08\% (32 tokens) to 0.006\% (512 tokens).
 
 \newpage
 % ==============================================================================
@@ -1644,22 +1208,22 @@ Results confirmed that 58 transitions escaped every isolated single plane and we
 \section*{Appendix C: Issues List}
 \addcontentsline{toc}{section}{Appendix C: Issues List}
 
-In accordance with strict technical honesty guidelines, this dynamic registry tracks all identified gaps, discrepancies, and open requirements issues:
-
 \begin{table}[h!]
 \centering
 \fontsize{10}{13}\selectfont
 \begin{tabularx}{\textwidth}{|l|X|l|X|}
 \hline
-\textbf{Issue ID} & \textbf{Identified Gap / Discrepancy} & \textbf{Status} & \textbf{Resolution / Architectural Posture} \\ \hline
-\textbf{ISSUE-1} & \textbf{Negative Physical Remanence on Tested Hardware:} Formal T4 trials yielded $LR = 0.000000$ (\texttt{NO\_LEAK\_OBSERVED}) because modern NVIDIA kernel drivers scrub cross-process pages. & Open / Scoped & Scoped explicitly to driver 580.178.04. Admission gate retained because cloud fleets are heterogeneous (AMD/Apple Silicon accelerators confirmed leaky in LeftoverLocals) and driver regressions may occur. \\ \hline
-\textbf{ISSUE-2} & \textbf{Static Threshold Transfer Brittleness:} Synthetic-calibrated $CDDI$ threshold produced FPR = 1.0000 on benign AgentDojo episodes prior to adaptation. & Resolved via Recalibration & Established that continuous ranking transfers perfectly (ROC-AUC = 1.0000), but static operating points require lightweight distribution calibration ($n=62$ benign episodes). \\ \hline
-\textbf{ISSUE-3} & \textbf{Controller Language Discrepancy:} Project documentation originally planned a compiled Go admission controller, while codebase implements a Python event watcher. & Reconciled & Python controller (\texttt{crossplane/k8s\_controller.py}) validated as functional prototype; native Go webhook and scheduler plugin documented as planned production evolution. \\ \hline
-\textbf{ISSUE-4} & \textbf{Overhead Benchmarking Tooling:} Documentation cited Locust load testing, whereas actual overhead was measured via \texttt{benchmark\_overhead.py}. & Reconciled & Validated latency overhead reported using high-resolution Python harness (TTSO = 0.0860 ms); multi-client Locust concurrency harness documented as planned for implementation. \\ \hline
-\textbf{ISSUE-5} & \textbf{vLLM Canary and Cluster Matrix Execution:} Canary runner and bash cluster orchestrator are written but not executed in production cloud. & Documented & Explicitly labeled as Written-But-Not-Run; code staged in \texttt{vllm\_canary/} and \texttt{k8s/}, with instances halted to prevent out-of-pocket billing overruns. \\ \hline
-\textbf{ISSUE-6} & \textbf{Oracle Attack Pattern Detection Limits:} Attempt to extend CDDI with lag-1 autocorrelation (CDDI-v2) failed to catch alternating short/long oracle queries. & Negative Finding & Documented as an open research limitation; oracle pattern detection requires future frequency-domain or sequence-model analysis. \\ \hline
+\textbf{Issue ID} & \textbf{Identified Gap / Discrepancy} & \textbf{Status} & \textbf{Resolution / Posture} \\ \hline
+\textbf{ISSUE-1} & \textbf{No cross-process leak to mitigate:} the original Kubernetes admission gate targeted a leak the T4 study did not observe (0/420). & Resolved & Requirement withdrawn; prototype kept in the repository; project re-specified around the in-process boundary. \\ \hline
+\textbf{ISSUE-2} & \textbf{Label leakage in earlier gateway metrics:} internal ROC-AUC 0.8741, AgentDojo ROC-AUC 1.0 / 100\% recall and ``58 unique preventions'' depended on the label. & Resolved & Withdrawn; replaced by label-blind AgentDojo evaluation (\texttt{EVALUATION\_VALIDITY\_AUDIT.md}). \\ \hline
+\textbf{ISSUE-3} & \textbf{Two configurations timed out:} pattern generation too slow for 85\% VRAM and fragmented allocation. & Resolved & Generator vectorised (byte-identical); rerun 60/60 valid, 0 matches (driver 595.112.07). \\ \hline
+\textbf{ISSUE-4} & \textbf{CUDA MPS study incomplete:} instance terminated at 5 of 30 trials. & Withdrawn & No verdict drawn; raw file kept. \\ \hline
+\textbf{ISSUE-5} & \textbf{In-process probe bug:} first probe requested whole blocks and missed small-pool memory, reporting 0 leakage. & Resolved & Probe requests small-pool space in $\le$ 1 MiB pieces; documented as a measurement pitfall. \\ \hline
+\textbf{ISSUE-6} & \textbf{vLLM untested:} paged KV-cache memory may behave differently. & Open & Future work (FR-14). \\ \hline
+\textbf{ISSUE-7} & \textbf{Gateway does not detect injection} on real traces (ROC-AUC 0.515). & Open & Per-task tool policies planned (FR-15). \\ \hline
+\textbf{ISSUE-8} & \textbf{Early ``RTX 3050'' runs:} device label unverified; the team laptop reports an RTX 2050. & Open & Reported as unverified spot checks only. \\ \hline
 \end{tabularx}
-\caption{Dynamic Requirements and Architectural Issues Registry}
+\caption{Requirements and Architectural Issues Registry}
 \label{tab:issues_list}
 \end{table}
 

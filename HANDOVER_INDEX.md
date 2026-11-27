@@ -44,7 +44,7 @@ Aligned with Option C on 2026-11-26 (also corrected: formal-run driver is 595.91
 - [x] **`Project docs/06_Infrastructure_and_Setup_Guide.md`**: formal run vs pilot separated; RTX 2050 / "RTX 3050" label flagged as unverified.
 - [x] **`Project docs/07_FAQ_Defense_Prep_and_Glossary.md`**: FAQ rewritten around the boundary and the audit.
 - [x] **`README.md` & `THREAT_MODEL.md`**: trust boundaries B1–B5, summary, key numbers.
-- [x] **Superseded CPSI-era files** (old paper, results section, research audits, progress tracker, architecture, run screenshots) moved to `archive/` with a README (2026-11-27). Still to align: `srs_document/`.
+- [x] **Superseded CPSI-era files** (old paper, results section, research audits, progress tracker, architecture, run screenshots) moved to `archive/` with a README (2026-11-27). SRS re-specified 2026-11-27 (`srs_document/`; compile in Overleaf to confirm).
 
 ## 3a. Session Log — 2026-11-26
 
