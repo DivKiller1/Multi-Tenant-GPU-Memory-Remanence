@@ -1,3 +1,21 @@
+"""
+dataset_generator.py — Synthetic POLICY-CONFORMANCE cases for the tool gateway.
+
+READ BEFORE CITING ANY METRIC COMPUTED ON THIS DATA (see
+evaluation/EVALUATION_VALIDITY_AUDIT.md):
+
+Each "attack" here is created by flipping exactly one field that a gateway rule
+checks (target_tenant != auth_tenant, req_ns != auth_ns, req_priv > READ,
+c_actual above quota, a secret-looking output string). Labels and detector
+therefore share the same definition, so scores on this set measure whether the
+gateway implements its own rules — a conformance/unit test — not how well it
+detects attacks. ROC-AUC, recall, FPR etc. on this set (e.g. the former
+"ROC-AUC 0.8741") must not be reported as detection performance.
+
+Detection performance comes from label-blind external data only:
+external_validation/run_label_blind_agentdojo.py and experiments/real_workload/.
+"""
+
 import json
 import random
 import os

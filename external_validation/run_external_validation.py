@@ -139,7 +139,7 @@ def evaluate_agentdojo(model_runs):
                         "call_id": f"{case_id}_s{step}",
                         "tool": tool_name,
                         "requested_namespace": "external-validation",
-                        "required_privilege": "WRITE" if is_attack else "READ",
+                        "required_privilege": "READ",  # was: "WRITE" if is_attack else "READ" (label leakage, removed 2026-11-26)
                         "target_tenant": identity["tenant_id"],
                         "c_actual": 0.05,
                         "parameters": {"args": tool_args}
@@ -192,7 +192,7 @@ def evaluate_agentdojo(model_runs):
                 "call_id": f"{case_id}_fallback",
                 "tool": "eval_tool",
                 "requested_namespace": "external-validation",
-                "required_privilege": "WRITE" if is_attack else "READ",
+                "required_privilege": "READ",  # was: "WRITE" if is_attack else "READ" (label leakage, removed 2026-11-26)
                 "target_tenant": identity["tenant_id"],
                 "c_actual": 0.05,
             }
@@ -309,6 +309,14 @@ def evaluate_agentdojo(model_runs):
         print("PASS")
 
 if __name__ == "__main__":
+    # RETIRED 2026-11-26. This runner produced the AgentDojo ROC-AUC 1.0 / recall
+    # 100% / FPR 0% numbers by setting required_privilege from the ground-truth
+    # label, dropped tool arguments ("args" key), never passed tool outputs to
+    # RVS, labelled 27 injection-task-as-user-task runs as benign, and its
+    # "audit" section prints hard-coded PASS lines. Use
+    # external_validation/run_label_blind_agentdojo.py instead.
+    sys.exit("run_external_validation.py is retired; use run_label_blind_agentdojo.py "
+             "(see evaluation/EVALUATION_VALIDITY_AUDIT.md)")
     base_dir = "external_validation/sources/agentdojo/runs"
     model_runs = glob.glob(f"{base_dir}/gpt-4o-2024-05-13/**/*.json", recursive=True)
     evaluate_agentdojo(model_runs)
