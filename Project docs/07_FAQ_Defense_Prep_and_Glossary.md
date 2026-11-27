@@ -1,178 +1,162 @@
 # FAQ, Defense Preparation, and Glossary
 
-> **Purpose of this document:** A complete glossary of every technical term used across this project, plus the full set of anticipated questions (with answers) that may be asked by faculty, evaluators, or anyone reviewing this project. Self-contained.
+> **Purpose of this document:** Plain-language definitions of every technical term in the project, and prepared answers to questions evaluators are likely to ask. Self-contained.
 
 ---
 
-## 1. Project Context (brief recap)
+## 1. Project Context
 
-Two-semester capstone building a two-layer security defense (GPU memory remanence + MCP agent authorization) for shared AI inference infrastructure on Kubernetes. See `01_Project_Master_Overview.md` for full background.
+A measurement study of where GPU memory isolation between AI-inference tenants holds (across processes) and where it breaks (inside a shared process), plus an honestly evaluated tool-call gateway for AI agents. See `01_Project_Master_Overview.md`.
 
 ---
 
-## 2. Glossary — Plain-Language Definitions
+## 2. Glossary
 
 | Term | Definition |
 |---|---|
-| **Multi-tenant inference** | Multiple customers' AI workloads running on the same shared hardware instead of dedicated machines, to save cost. |
-| **GPU time-slicing** | A GPU-sharing method on Kubernetes where processes simply take turns using the full GPU, one after another, with no memory boundary enforced between them. |
-| **NVIDIA MIG (Multi-Instance GPU)** | A hardware feature that physically partitions one GPU into up to 7 fully isolated mini-GPUs, each with dedicated memory — but only available on newer, expensive datacenter GPUs (A100/H100/H200-class). |
-| **VRAM remanence** | Data left behind in GPU memory after a process ends, because the memory was not cleared before being reassigned. |
-| **`cudaMalloc()`** | The standard CUDA function used to allocate GPU memory — documented to NOT automatically clear/zero that memory. |
-| **`cudaMemset()` / `cudaMemsetAsync()`** | CUDA functions used to explicitly clear (zero out) memory — this project's chosen mitigation mechanism. |
-| **KV-cache** | An AI model's short-term memory of an ongoing conversation — the actual prompt tokens and generated response tokens — stored in GPU memory during inference. This is part of what can leak between tenants. |
-| **MCP (Model Context Protocol)** | A standard protocol that lets AI agents call external tools (databases, APIs, file systems, etc.). |
-| **Confused deputy attack** | An attack where a trusted entity (here, an AI agent) is tricked into misusing its own legitimate, valid permissions to perform an unauthorized action. |
-| **Prompt injection** | A technique where crafted input text manipulates an AI model/agent into behaving in an unintended way. |
-| **JSON-RPC** | The message format used by the Model Context Protocol for tool-call requests and responses. |
-| **Admission controller** | A Kubernetes component that intercepts and can act on API requests (such as pod creation or deletion) before they are fully processed. |
-| **RBAC (Role-Based Access Control)** | A security model that restricts what an entity (a user, an agent, a tenant) is allowed to do, based on its assigned role or permission scope. |
-| **k3s** | A lightweight, single-binary distribution of Kubernetes, used in this project instead of a full managed cluster (like AWS EKS) to reduce cost and complexity. |
-| **CVE (Common Vulnerabilities and Exposures)** | A standardized, publicly disclosed identifier for a specific, documented security vulnerability. |
-| **CVSS score** | A standardized numerical score (0–10) indicating the severity of a vulnerability; higher is more severe. |
-| **vLLM** | An open-source library for high-throughput LLM (large language model) inference serving, used in this project to run the test AI workloads. |
-| **Time-to-first-token (TTFT)** | A performance metric measuring how long it takes an AI inference system to produce the first token of its response — used in this project's benchmarking. |
-| **Locust** | An open-source load-testing tool considered during design. Actual overhead benchmarking was implemented via `evaluation/benchmark_overhead.py`. |
-| **LR (Lexical Recovery)** | The fraction of victim-written bytes that a probe process can match in freshly allocated GPU memory. LR=0.0 means no recoverable data; LR=1.0 means 100% recovered (intra-process control). |
-| **RVS (Residual Vulnerability Score)** | A composite output-side risk metric: `RVS = 0.6×SR + 0.4×SSR`. Triggers QUARANTINE if ≥0.30, WARN if ≥0.15. |
-| **SR (Semantic Recovery)** | Component of RVS: Bag-of-Words cosine similarity between agent output and a crown-jewel reference corpus. |
-| **SSR (Sensitive-String Recovery)** | Component of RVS: regex scan for 9 sensitive data patterns (PII, API keys, tokens, etc.) in agent output. |
-| **MTSNR (Mean Time to Safe-Noise Ratio)** | `min{t : RVS(t) < θ}` — the minimum time/passes until residual vulnerability falls below the admission threshold. |
-| **AADV (Agent Authorization Divergence Vector)** | A 6-dimensional vector `(D_scope, D_privilege, D_identity, D_sequence, D_persistence, D_resource)` measuring how far an agent's tool call deviates from its authorized behavior. |
-| **CDDI (Continuous Divergence Detection Index)** | Weighted norm of AADV. Hard boundary breaches (D_scope, D_privilege, D_identity > 0) spike CDDI to 1.0 immediately. Soft threshold: CDDI ≥ 0.40 → BLOCK. |
-| **PERAI (Pre-Execution Resource Amplification Index)** | `C_hat / Q_remaining` — pre-execution cost estimate divided by remaining quota. Validated at 95.03% accuracy. Also enforces per-call hard limit and session budget. |
-| **CPSI (Cross-Plane Security Index)** | `CPSI = max(CDDI, RVS, PERAI_budget, LR_hardware)` — the unified cross-plane risk score. CPSI ≥ 0.40 → REQUIRE_SANITIZATION; CPSI < 0.40 → ADMIT_IMMEDIATELY. |
-| **TTSO (Tenant Transition Setup Overhead)** | The measured latency cost of the cross-plane admission gate during a tenant-to-tenant GPU handover. Mean TTSO = 0.0860 ms (P99 = 0.4494 ms). |
-| **NO_LEAK_OBSERVED** | The pre-registered verdict for the T4 experiment: zero cross-process pattern matches, scanner controls passed. Scoped to the tested hardware/driver configuration. |
+| **Multi-tenant inference** | Several customers' AI workloads running on the same hardware to save cost. |
+| **GPU time-slicing** | Sharing a GPU by letting processes take turns. There is no hardware memory partition, but each process has its own GPU address space. |
+| **NVIDIA MIG (Multi-Instance GPU)** | Hardware partitioning of one GPU into up to 7 isolated instances. Only on datacenter GPUs (A100/H100/H200-class), not T4/A10G/L4. |
+| **VRAM remanence** | Data that remains in GPU memory after its owner frees it and can be read by the next user of that memory. |
+| **`cudaMalloc()` / `cuMemAlloc`** | CUDA calls that allocate GPU memory. They are documented not to zero memory, but the driver can still hand a *new process* pages that were zeroed when the previous process released them. |
+| **`cudaMemset()`** | CUDA call that fills memory, for example with zeros. Used here for the negative control and as a candidate in-process mitigation (zero-on-free). |
+| **Caching allocator** | A framework-level memory pool (for example PyTorch's) that keeps freed GPU blocks and reuses them for later requests in the same process, without returning them to the driver and without clearing them. |
+| **KV cache** | The attention keys/values an LLM keeps for the tokens of a conversation; derived from the user's prompt and the model's response. |
+| **Process boundary** | The separation between OS processes. On the tested stack, GPU memory does not leak across it. |
+| **Pattern block** | 64-byte marker written by the victim: `nonce | trial_id | position | nonce | SHA-256 prefix`. Unique per trial and per position. |
+| **LR (Lexical Recovery)** | Fraction of scanned bytes that are exact copies of the victim's pattern blocks. 0 = nothing recovered; 1 = fully recovered. |
+| **Fixed-size vs all-free probe** | A fixed-size probe allocates as much as the victim did, and may miss the victim's old pages. An all-free probe allocates nearly all free VRAM, which guarantees overlap. |
+| **Rule of Three** | With 0 events in *n* independent trials, the 95% upper bound on the event probability is ≈ 3/*n*. With *n* = 90 this gives 3.3%. |
+| **Wilson interval** | A confidence interval for a proportion that behaves well near 0 and 1. |
+| **Pre-registration / amendment** | Hypotheses, verdict rules and thresholds written down before data collection; any later change is a numbered, dated amendment. |
+| **NO_LEAK_OBSERVED** | Pre-registered verdict: zero exact pattern matches with controls passing, scoped to the tested hardware/driver. "Weak evidence" when the probe was fixed-size. |
+| **INCONCLUSIVE** | Pre-registered verdict when a configuration could not produce valid trials (here: 300 s timeouts). |
+| **MPS (Multi-Process Service)** | NVIDIA service that lets processes share one GPU context concurrently. Our MPS study was withdrawn at 5 of 30 trials. |
+| **MCP (Model Context Protocol)** | A protocol that lets AI agents call external tools. |
+| **Prompt injection (indirect)** | Instructions hidden in content the agent reads (for example a tool result) that make it act against the user. |
+| **Confused deputy** | A trusted component (the agent) tricked into misusing its own legitimate permissions. |
+| **AADV** | Agent Authorization Divergence Vector: 6 per-call checks (scope, privilege, identity, sequence, persistence, resource). |
+| **CDDI** | In the gateway: weighted sum of AADV, forced to 1.0 on a hard scope/privilege/identity violation. In `experiments/real_workload/`: a separate timing statistic over an LLM serving session. |
+| **PERAI** | Pre-execution cost estimate per tool call, with per-call and session limits. |
+| **RVS** | Output scan: 0.6 × similarity to a sensitive corpus + 0.4 × sensitive-regex coverage; QUARANTINE at ≥ 0.30. |
+| **CPSI** | Earlier combined score max(CDDI, RVS, PERAI, LR_hardware). Retained in code, no longer a claimed contribution (LR_hardware is 0 on the tested stack). |
+| **Label leakage** | When information about the ground-truth label reaches the detector's input, so the evaluation measures the label rather than the detector. |
+| **Label-blind evaluation** | Detector inputs are built only from data a real deployment would see; checked with a label-permutation test (AUC ≈ 0.5). |
+| **ROC-AUC** | Probability that a random positive scores higher than a random negative. 0.5 = chance, 1.0 = perfect. |
+| **AgentDojo** | Public benchmark of agent tasks with injected tool outputs; records whether each injection succeeded. |
 
 ---
 
 ## 3. Frequently Asked Questions
 
-### Motivation & Real-World Relevance
+### Findings
 
-**Q: Why does this problem matter? Who's actually affected?**
-A: Any organization offering shared AI inference infrastructure — cloud AI providers, SaaS platforms with multi-customer AI features, internal enterprise AI platforms serving multiple teams. Cost pressure pushes most organizations toward shared GPU infrastructure, and the specific budget-tier setup this project targets (no MIG, time-sliced) is the default for anyone not running expensive datacenter-class GPUs.
+**Q: What is the main result, in one sentence?**
+A: On a Tesla T4 with driver 595.91.07, GPU memory does not leak between processes (0 of 420 trials; ≤ 3.3% bound), but it leaks completely between requests inside one process, because PyTorch's caching allocator reuses freed memory without clearing it.
 
-**Q: Is this a real, documented problem, or is it speculative?**
-A: It is real and documented. NVIDIA's own CUDA documentation confirms `cudaMalloc()` doesn't zero memory. A directly related, disclosed vulnerability — CVE-2025-23266 ("NVIDIAScape"), CVSS 9.0 — shows GPU container isolation boundaries can be broken with a three-line exploit. On the agent side, CVE-2025-49596 (MCP Inspector RCE, CVSS 9.4) and multiple 2026 security scans finding roughly 38-41% of public MCP servers have no authentication confirm the software-layer problem is industry-wide, not hypothetical.
+**Q: Your original plan was to build a scrubber. Didn't the project fail?**
+A: The hypothesis was falsified, and that is a result. A pre-registered experiment designed so that a negative outcome is publishable showed the driver already isolates processes. Building a scrubber for a leak we could not observe would have been indefensible ("what attack does it stop that the driver does not?"). We therefore reported where the boundary actually is. The in-process finding is what matters for modern inference servers, which put many users in one process.
 
-### GPU / Hardware Layer
+**Q: How do you know the probe would have found data if it were there?**
+A: Three controls. (1) `validate_scanner.py` before and after the matrix recovers 100% of a pattern buffer, finds a 1% planted pattern and reports 0 false positives on a zeroed buffer. (2) The `same_process_reuse` control in the same run recovered LR = 1.000 in 30/30 trials. (3) Task 4A recovered 100% through PyTorch's allocator. The scanner works; the driver zeroes across processes.
 
-**Q: Walk through exactly how the leak happens.**
-A: Tenant A's pod runs inference, and its model weights, KV-cache (prompt + response tokens), and activations sit in GPU VRAM during execution. When Tenant A's pod terminates, Kubernetes' GPU time-slicing (no MIG) frees that GPU for the next scheduled pod — but the driver doesn't clear the VRAM first. If Tenant B's pod is scheduled next on that same physical GPU and allocates memory in the same region, B can potentially read A's leftover data before it's overwritten.
+**Q: "0 of 420" sounds strong. Is it?**
+A: Not all 420 trials are equal. A 1 GiB probe on ~13.3 GiB of free memory only lands on the victim's old pages about 7.5% of the time, so a fixed-size configuration with 0/30 has about a 9.3% chance of never having looked in the right place. We label those *weak evidence* (Amendment 002). The quantitative bound comes from the 90 trials whose probe took all free VRAM: 0/90 gives ≤ 3.3% at 95% confidence.
 
-**Q: Why doesn't NVIDIA just fix this by making `cudaMalloc()` zero memory automatically?**
-A: Performance. Zeroing memory on every single allocation adds latency, and CUDA is designed for maximum throughput. This is a known, accepted design tradeoff — not an oversight. Since NVIDIA won't fix this at the driver level for performance reasons, this project argues the fix needs to happen at the orchestration layer (Kubernetes), where it's possible to be selective about *when* to pay that zeroing cost.
+**Q: Does this mean NVIDIA GPUs are safe?**
+A: No. It means that on this GPU, driver, kernel and configuration, the driver isolates processes. Other drivers, vGPU/SR-IOV setups, MIG, other vendors (LeftoverLocals affected Apple/AMD/Qualcomm/Imagination) and in-process sharing are different questions. A100, RTX 4090 and RTX 2050 agreed in single spot-check runs only.
 
-**Q: Why not just tell everyone to use MIG instead of solving this in software?**
-A: MIG only works on Ampere-architecture-and-newer NVIDIA datacenter GPUs (A100, H100, H200) — it's not available on cheaper, common GPUs like the T4 or A10G, which is what most budget-constrained deployments actually use. "Just buy expensive hardware" isn't a practical answer for the majority of real deployments — that's precisely the gap this project fills.
+**Q: Why did two configurations time out, and are they a problem?**
+A: The pattern generator built the buffer 64 bytes at a time in Python (~32 s per GiB), so the 11.3 GiB configuration needed ~365 s against a 300 s limit. The fragmented configuration regenerated the pattern from the start for every fragment. Amendment 003 replaces the generator with a vectorised version, shown to be byte-identical by `test_pattern_fastpath.py` and ~25× faster. Rerun on a T4 in November (driver 595.112.07), both have 30/30 valid trials and 0 matches. They do not affect the ≤ 3.3% bound, which comes from the all-free-VRAM configurations.
 
-**Q: Is MIG even fully secure?**
-A: Not entirely — a 2026 USENIX Security paper ("Behind Bars") found that even MIG's hardware partitioning has cross-instance L2 cache interference under certain conditions. This project does not claim to fix that, but notes it to show that even the "gold standard" hardware option isn't perfectly airtight.
+### In-process leak
 
-**Q: What's the performance cost of the fix?**
-A: This is measured directly in Semester 2 via Locust benchmarking — not assumed in advance. The hypothesis is that because the zeroing is "lazy" (only triggered when a node is about to be reused, not continuously), overhead should be limited to the pod-scheduling gap rather than added to every inference request's latency. The actual measured number is reported as part of the project's final results.
+**Q: Is the in-process leak an actual attack?**
+A: It shows the data is *present*: the next tenant's tensor literally contains the previous tenant's bytes until overwritten. Exploiting it needs an uninitialised read in the shared process (for example `torch.empty` without a write, a bug, or attacker code in a plugin or tool running inside the server). In our serving-loop test (Task 4B), such a read recovered the prior tenant's prompt as plain text in 30/30 trials, while a normal API request for the next tenant was unaffected. So the exposure is to code inside the server, not to ordinary API users.
 
-**Q: Why AWS g4dn.xlarge specifically?**
-A: It uses an NVIDIA T4 GPU, which does not support MIG — this is intentional, not a budget compromise. It forces the testbed into the exact vulnerable configuration (time-sliced, non-MIG) the project's thesis is about, and is also representative of real-world budget-tier deployments.
+**Q: Why not test vLLM directly?**
+A: We tested a HuggingFace serving loop instead (Task 4B), which runs on a 4 GB laptop GPU. vLLM manages KV memory in paged blocks and may behave differently; it is the next test, and we make no claim about it yet.
 
-### Agent / MCP Layer
+**Q: How would you fix the in-process leak?**
+A: Options, in increasing isolation: zero tenant-owned tensors on free; per-tenant allocator pools; one process per tenant. Each trades throughput for isolation, and measuring that trade-off is the natural follow-up.
 
-**Q: What exactly is a "confused deputy" attack in this context?**
-A: An AI agent has legitimate permissions to call certain tools (e.g., query a database). An attacker crafts a prompt that manipulates the agent into using those legitimate permissions for an unauthorized purpose — e.g., tricking it into pulling a table it shouldn't and sending the data elsewhere. The agent isn't "hacked" in the traditional sense — it's misused within its own real permissions.
+### Agent gateway
 
-**Q: Isn't this already solved? There are existing frameworks like NeMo Guardrails, MI9, AgentSpec...**
-A: Yes, and this project is upfront about that — this layer is intentionally the project's secondary contribution (~30% of effort), built using established patterns rather than claimed as novel. The project's primary, novel contribution is the GPU-memory layer. The agent-layer proxy demonstrates a complete two-layer defense story and rounds out the platform, but does not claim to invent a new agent-security architecture.
+**Q: What does the gateway do?**
+A: Before each tool call it checks the agent's identity, namespace and privilege (hard block on violation), scores behavioural signals (CDDI), estimates cost (PERAI), and scans the tool's output for sensitive data (RVS).
 
-### Novelty & Prior Art
+**Q: Earlier slides showed ROC-AUC 1.0 on AgentDojo. What happened?**
+A: Our own audit found that the evaluation script set the call's required privilege to WRITE for attack episodes and READ for benign ones, so the label decided the outcome. We removed the leak and re-ran from the agent traces alone. The gateway scores 0.515 (chance) at telling injected from clean episodes. It blocks 91% of *successful* attacks, but it also blocks 56% of benign tasks, because its only active signal is "the agent used a write-type tool". RVS and PERAI never fired. The old numbers are withdrawn; see `evaluation/EVALUATION_VALIDITY_AUDIT.md`.
 
-**Q: What's actually new here? Be specific.**
-A: Two things: (1) A measured, reproduced demonstration of real cross-tenant VRAM leakage specifically in a realistic Kubernetes-orchestrated, time-sliced (non-MIG) multi-tenant inference deployment — most existing academic work is either low-level hardware/driver research or focused on MIG-class hardware, not this specific, common, budget deployment context. (2) A software-only mitigation that doesn't require confidential-computing or MIG hardware — which is the real-world gap, since most existing "fixes" assume hardware most organizations don't have.
+**Q: And the internal 0.8741 and the 58 unique preventions?**
+A: The synthetic attacks were built by flipping exactly the fields the gateway checks, and the tenant-transition scores were assigned from the labels. Those numbers measure the generator, not detection. The synthetic set remains useful as a conformance test (does the gateway enforce its rules?).
 
-**Q: Isn't LeftoverLocals the same vulnerability?**
-A: No — important distinction. LeftoverLocals (CVE-2023-4969) affects GPUs from Apple, AMD, Qualcomm, and Imagination; NVIDIA has confirmed its products are NOT affected by that specific vulnerability. This project cites it as related conceptual background, not as something directly reproduced. The targeted issue is the separate, NVIDIA-relevant `cudaMalloc()` non-zeroing behavior.
+**Q: So is the gateway useless?**
+A: As a detector of injection, yes, in its current form. As a policy enforcer it does what it is told; the problem is that "this agent may only read" is the wrong policy for agents that legitimately write. The finding is that per-task tool policies (which tools and arguments this user request justifies) are needed. That is consistent with newer defenses in the literature.
 
-**Q: If this is such a known issue, why hasn't someone already fixed it at the industry level?**
-A: Because the two "clean" fixes both have real costs: MIG requires expensive hardware most deployments don't have, and zeroing memory on every allocation (the naive software fix) hurts performance industry-wide. Nobody has shipped a lightweight, orchestration-level, selective mitigation for the common budget case — that's the specific space this project occupies.
+**Q: Is anything about the gateway still valid?**
+A: Yes: its rule conformance (10/10 policy cases), its overhead (0.0860 ms mean, 0.4494 ms P99, single client), and the timing-based CDDI on real vLLM traffic (FPR 1.53%; detects sweep probing at 42.5–77.5% TPR but not burst or oracle patterns).
 
-### Methodology & Feasibility
+### Novelty & prior art
 
-**Q: Why split it 70% GPU-layer / 30% MCP-layer instead of equal effort?**
-A: The GPU-layer work is where the project's genuine novel contribution lives, and it's also more technically demanding (systems-level Go/CUDA work). The MCP layer, while a real and necessary part of a complete "multi-tenant AI platform" story, uses more established patterns — so it receives proportionally less time without being cut entirely.
+**Q: What is actually new?**
+A: A pre-registered, statistically bounded measurement that places the GPU memory isolation boundary for multi-tenant inference at the *process*, with the overlap problem of fixed-size probes treated explicitly, contrasted with complete leakage through a framework allocator inside one process. Plus an audited, label-blind evaluation of a policy-based agent gateway that documents a negative result.
 
-**Q: What's the single biggest risk, and what's the contingency?**
-A: Getting reliable, reproducible multi-tenant GPU access and scheduling behavior on AWS — cloud GPU provisioning and time-slicing configuration can be finicky. Contingency: the instance type (g4dn.xlarge) and orchestration layer (k3s, not full EKS) were specifically chosen to minimize moving parts and cost, with budget alerts in place to prevent cost overruns.
+**Q: Isn't LeftoverLocals the same thing?**
+A: No. LeftoverLocals (CVE-2023-4969) read on-chip *local* memory on Apple, AMD, Qualcomm and Imagination GPUs; NVIDIA stated it was unaffected. We test *device memory* reuse on NVIDIA, across and within processes.
 
-**Q: How will success be measured?**
-A: Five concrete, binary checkpoints: (1) exploit script successfully extracts recognizable leftover data pre-mitigation; (2) same exploit fails post-mitigation; (3) confused-deputy scenario succeeds against the undefended proxy; (4) same scenario is blocked post-mitigation; (5) a quantified latency/throughput delta is reported for each mitigation. If all five are true, the project has succeeded regardless of the exact numbers.
+**Q: Isn't NVIDIAScape (CVE-2025-23266) evidence for your premise?**
+A: It is a container-escape bug in the NVIDIA Container Toolkit, not a memory leak. We cite it only as context that GPU-host boundaries can fail; a host escape is outside our threat model.
 
-### Limitations & Honest Caveats
+### Methodology & limitations
 
-**Q: Does the fix work on GPUs other than NVIDIA?**
-A: No — scoped specifically to NVIDIA (CUDA-based) GPUs, since that's the dominant platform for AI inference and where the specific targeted vulnerability (`cudaMalloc()` behavior) applies. AMD/Intel GPU memory management is architecturally different and out of scope.
+**Q: Why should we trust numbers that were revised after the fact?**
+A: Every revision is recorded and traceable rather than silent. Verdict rules were fixed before the data (PREREGISTRATION.md, 2026-10-03); changes are numbered amendments; raw logs are immutable; and the gateway audit lists each withdrawn number with its cause. The revisions all made claims weaker, not stronger.
 
-**Q: Does this scale to a real production cluster with hundreds of nodes?**
-A: The testbed validates the mechanism on a small cluster. Scaling behavior (e.g., admission controller performance under high pod churn) is a reasonable next step but outside this project's two-semester scope — flagged explicitly as future work.
+**Q: What are the biggest limitations?**
+A: One formal hardware platform; one small model and one consumer GPU for the in-process test; no vLLM/TGI test; pattern-based detection (cannot see transformed data); 97 benign AgentDojo episodes (wide intervals). Full list: `THREAT_MODEL.md` §4.
 
-**Q: Could an attacker bypass the MCP proxy?**
-A: Like any policy-enforcement layer, it is only as strong as its rule coverage — a sufficiently novel attack pattern not covered by the anomaly detection rules could potentially slip through. The project does not claim complete, unbreakable coverage — it demonstrates a working enforcement layer against a defined set of realistic attack scenarios and measures its effectiveness against those specifically.
+**Q: Is publishing exploit code a risk?**
+A: All experiments ran on the team's own instances and laptop. The harness writes and reads its own random pattern; it does not target other users or systems.
 
-**Q: Is this project creating a security/hacking risk by publishing it?**
-A: No — the exploit scripts are built and run entirely against the project's own self-provisioned, isolated AWS testbed, not against any real production system or third-party infrastructure. This is standard security-research methodology (build the attack to validate the defense), and no real user data or external systems are ever involved.
+### Team & process
 
-### Team & Process
+**Q: Who did what?**
+A: Infrastructure (AWS testbed, cost control), GPU security (harness, matrix, allocator study, amendments), agent security (gateway), evaluation and documentation (statistics, real-workload evaluation, audit, docs). See `05_Team_Roles_and_Responsibilities.md`.
 
-**Q: Who's doing what?**
-A: Four roles — Infrastructure Engineer (AWS/K8s testbed, cost management), GPU Security Engineer (exploit + admission controller/scheduler mitigation — primary contribution), Agent Security Engineer (MCP proxy + RBAC enforcement — secondary contribution), Evaluation & Documentation Lead (literature review, benchmarking, final report). Full details in `05_Team_Roles_and_Responsibilities.md`.
-
-### Curveball Questions
-
-**Q: If given unlimited budget, what would be done differently?**
-A: Test across more GPU types (A10G, L4, consumer cards) to show the vulnerability and mitigation generalize beyond the T4, and run the benchmark at real production-scale pod churn rates rather than on a small testbed.
-
-**Q: How is this different from just encrypting everything?**
-A: Encryption protects data at rest and in transit, but here the data is actively in use in GPU memory during inference — that's precisely the case confidential computing (TEEs) targets, but that requires specialized hardware most budget deployments don't have. This project's software mitigation (zeroing between uses) is the practical alternative when encryption-in-use hardware isn't available.
-
-**Q: Why should undergraduate students be able to find something professional security researchers haven't?**
-A: This project is not claiming to discover a new attack — the vulnerability class is already documented (NVIDIA's own docs, related CVEs). The contribution is applying and measuring it in a specific, underexplored deployment context (Kubernetes-orchestrated, budget, time-sliced) and building a practical mitigation for that context — an appropriate, achievable engineering and applied-measurement contribution for a two-semester capstone.
+**Q: With unlimited budget, what next?**
+A: Repeat the matrix across driver versions and GPUs (A10G, L4, H100 with and without MIG, vGPU) at n ≥ 30; run Task 4B on vLLM and TGI; build and benchmark tenant-scoped allocator pools; evaluate a per-task-policy gateway on AgentDojo.
 
 ---
 
-## 4. Key Facts Reference (for quick lookup)
+## 4. Key Facts Reference
 
-### CVEs & Vulnerabilities
-- **CVE-2025-23266** ("NVIDIAScape") — NVIDIA Container Toolkit escape, CVSS 9.0, exploitable with ~3 lines in a Dockerfile, no credentials needed.
-- **CVE-2025-49596** — MCP Inspector RCE, CVSS 9.4, discovered by Oligo Security.
-- **~38–41%** of scanned public MCP servers have no authentication (multiple independent 2026 scans).
-- **MIG** supports up to **7 partitions**, only on Ampere-and-newer datacenter GPUs (A100/H100/H200) — not on T4/A10G/L4.
-- **LeftoverLocals (CVE-2023-4969)** — affects Apple/AMD/Qualcomm/Imagination GPUs; NVIDIA confirmed **not affected**. Cited as background, not direct prior art.
+### Formal experiment (Tesla T4)
+- AWS g4dn.xlarge, `ap-south-1`; Tesla T4 15,360 MiB; driver **595.91.07**; CUDA runtime 12.4; Linux 6.8.0-1066-aws; 2026-10-05/06. Instance terminated.
+- 510 scheduled trials, 17 configurations × 30; **450 valid = 420 cross-process + 30 intra-process control**; 60 invalid (timeouts).
+- Cross-process exact matches: **0**. Guaranteed-overlap pooled n = 90: **≤ 3.3%** (Wilson [0, 0.040]).
+- Intra-process control: LR = 1.000 (16,777,216 blocks per 1 GiB trial).
+- Task 4A (PyTorch caching allocator): 150/150 reuse trials LR = 1.000; 30/30 larger-request trials LR = 0.
+- MPS: withdrawn at 5 trials (0 matches).
+- Nov 2026 rerun (driver 595.112.07): `size_85pct_vram` (12.29 GiB) and `alloc_fragmented`, 30/30 valid each, 0 matches.
 
-### Infrastructure
-- **Primary experiment hardware:** AWS g4dn.xlarge (NVIDIA Tesla T4, 16 GiB VRAM, no MIG support) — chosen deliberately for the targeted vulnerable configuration.
-- **Local pilot hardware:** NVIDIA GeForce RTX 2050 Laptop GPU (4 GiB VRAM, Windows 11 WDDM).
-- **Preliminary bare-metal run:** NVIDIA GeForce RTX 3050 Laptop GPU — 3 trials, LR=0.0.
-- **Orchestration:** k3s, not full EKS (saves the flat ~$73/month EKS control-plane fee, unnecessary for a single-node testbed).
-- **T4 instance:** `i-0cdaafa7d0b9f5a2a`, region `ap-south-1`, state: `stopped`.
+### In-process serving loop (RTX 2050, Qwen2.5-0.5B)
+- Co-resident plugin read prior tenant's prompt as text: **30/30**, also after `empty_cache()`; control 0/30.
+- With TenantIsolation: **0/30** in all four tests; tenant B output bit-identical.
+- Cost: ~1.1–1.4 ms per request (0.006–0.08% of request time); load test 1.31 ± 0.05 vs 1.35 ± 0.05 req/s (no measurable change).
+- Pilot (2026-10-04, driver 580.178.04): superseded.
 
-### GPU Experiment Results (Pre-Registered & Cross-Architecture)
-- **Pre-registered verdict:** `NO_LEAK_OBSERVED` on AWS Tesla T4 (Driver 580.178.04, CUDA 13.0, Kernel 6.8.0-1066-aws)
-- **Cross-process LR:** 0.000000 across all configurations (baseline, exit_sigkill, probe_all_free_vram, concurrent_victim_alive)
-- **Intra-process control:** LR=1.000000 (`same_process_reuse`) — proves scanner is valid and the driver zeroes cross-process pages only
-- **Largest probe:** `probe_all_free_vram` — 13,616 MiB scanned, 3,485,888 pages, 0 matches
-- **Cross-Architecture Replication:**
-  - **A100-PCIE-40GB:** $LR = 0.000000$ (Ampere SM 8.0, Driver 595.71.05, CUDA 13.2, ECC enabled hardware scrubbing)
-  - **RTX 4090:** $LR = 0.000000$ (Ada Lovelace SM 8.9)
-  - **RTX 2050 (local pilot) & RTX 3050:** $LR = 0.000000$
+### Other hardware (spot checks, not n = 30)
+- A100 PCIe-40GB (driver 595.71.05), 2 runs; RTX 4090, 1 run; RTX 2050 local pilot (driver 555.97): LR = 0 cross-process.
 
-### CPSI / Agent Evaluation Results
-- **Full CPSI ROC-AUC:** 0.8741 (internal synthetic test set, 1,000 cases; calibrated threshold)
-- **Full CPSI PR-AUC:** 0.9761
-- **Full CPSI Recall:** 0.6579 (at evaluated threshold, FPR=0.0)
-- **Agent+Resource (best recall):** Recall=0.7318, FPR=0.0559
-- **AgentDojo Full CPSI (Calibrated):** ROC-AUC=1.0000, Recall=1.0 at FPR=0.0 (6,775/6,775 attacks detected)
-- **Real-Workload vLLM (RTX 4090):** 1,000 ShareGPT sessions evaluated under vLLM serving
-- **Model Scale Generalizability:** Zephyr-7B-beta (196 sessions, $\text{FPR} = 0.0\%$, mean CDDI = 0.2663; confirms conservative scoring at 7B scale)
-- **Unique cross-plane preventions:** 58 unsafe tenant transitions prevented by combined planes only (Resource+Infrastructure pair)
-- **PERAI accuracy:** 95.03% (mean estimation error 4.97%)
-- **TTSO (Tenant Transition Setup Overhead):** Mean=0.0860 ms, P99=0.4494 ms
+### Gateway
+- AgentDojo label-blind (gpt-4o traces, commit 089ed468; 97 benign, 6,775 attacked, 1,936 successful): ROC-AUC **0.515** (injection present), **0.676** (injection succeeded); blocks 91.3% of successful attacks at **55.7%** benign block rate.
+- Real-workload timing CDDI (vLLM, RTX 4090): FPR 1.53% at τ = 1.1253; sweep TPR 42.5% (5 q) / 77.5% (10 q); burst/oracle 0%; Zephyr-7B 196 sessions FPR 0%.
+- Overhead: mean 0.0860 ms, P99 0.4494 ms per call (single client).
+- **Withdrawn:** internal ROC-AUC 0.8741; AgentDojo ROC-AUC 1.0 / recall 100%; InjecAgent recall 1.0; 58 unique cross-plane preventions; PERAI "95.03% accuracy" as a general figure (12 hand-written calls).
+
+### CVEs and context
+- CVE-2025-23266 "NVIDIAScape": NVIDIA Container Toolkit escape, CVSS 9.0 (Wiz Research, July 2025). Context only.
+- CVE-2025-49596: MCP Inspector RCE, CVSS 9.4 (Oligo Security).
+- ~38–41% of scanned public MCP servers unauthenticated (2026 scans).
+- LeftoverLocals CVE-2023-4969: Apple/AMD/Qualcomm/Imagination; NVIDIA not affected.

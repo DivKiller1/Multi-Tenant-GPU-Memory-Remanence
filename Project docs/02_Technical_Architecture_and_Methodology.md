@@ -1,159 +1,131 @@
 # Technical Architecture and Methodology
 
-> **Purpose of this document:** This explains exactly how the system works, what each component does, and the step-by-step methodology for building and testing it. Self-contained — written for a reader with no prior context on this project.
+> **Purpose of this document:** How the experiments and the gateway work, how they were evaluated, and the tech stack. Self-contained.
 
 ---
 
-## 1. Project Context (brief recap)
+## 1. Project Context
 
-This project builds a two-layer security defense for shared ("multi-tenant") AI inference infrastructure running on Kubernetes:
+The project has two independent layers:
+- **Layer 1 (primary):** an empirical study of where GPU memory isolation between tenants holds and where it breaks.
+- **Layer 2 (secondary):** a gateway that checks AI-agent tool calls.
 
-- **Layer 1 (GPU/hardware):** Defends against data leaking between tenants through uncleared GPU memory.
-- **Layer 2 (Agent/software):** Defends against AI agents being tricked into misusing their tool permissions.
-
-See `01_Project_Master_Overview.md` for the full problem background if needed.
+Background: `01_Project_Master_Overview.md`.
 
 ---
 
-## 2. System Architecture Overview
+## 2. Layer 1: Isolation-Boundary Study
 
-The system runs on a single Kubernetes cluster, hosted on an AWS EC2 GPU instance, with two parallel defense layers operating side by side:
+### 2.1 The boundaries under test
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                  Kubernetes (k3s) Orchestrator                      │
-│                    AWS EC2 g4dn.xlarge (NVIDIA T4)                  │
-│                                                                       │
-│  ┌─────────────── LAYER 1: Hardware Defense ───────────────┐        │
-│  │                                                            │        │
-│  │  Tenant Pod A ──┐                                        │        │
-│  │  (AI Workload)  ├──► Admission Controller ──► GPU Node   │        │
-│  │  Tenant Pod B ──┘      (checks node taint        ▲        │        │
-│  │  (AI Workload)          before scheduling)       │        │        │
-│  │                                            cudaMemset()   │        │
-│  │                                            on pod exit    │        │
-│  └────────────────────────────────────────────────────────┘        │
-│                                                                       │
-│  ┌─────────────── LAYER 2: Software Defense ────────────────┐       │
-│  │                                                            │       │
-│  │  Agent Client ──► Interception Proxy ──► MCP Server       │       │
-│  │   (tool call)      (FastAPI/Go)                            │       │
-│  │                     Validates JSON-RPC payload,            │       │
-│  │                     permissions & auth rules,               │       │
-│  │                     blocks direct/unauthorized calls         │       │
-│  └────────────────────────────────────────────────────────┘       │
-└─────────────────────────────────────────────────────────────────────┘
+   Tenant A                                Tenant B
+ ┌──────────────┐   process exits    ┌──────────────┐
+ │ process  A   │ ─────────────────▶ │ process  B   │   B1: cross-process (driver reclaims pages)
+ └──────────────┘                    └──────────────┘
+ ┌───────────────────────────────────────────────────┐
+ │ one process (e.g. an inference server)            │
+ │   request A: alloc → write → free ─┐              │   B3: in-process (framework allocator cache)
+ │   request B: alloc ◀───────────────┘ same block   │
+ └───────────────────────────────────────────────────┘
 ```
 
----
+### 2.2 Pattern and detection
+* **Pattern:** a per-trial random 16-byte nonce expanded into 64-byte blocks
+  `nonce | trial_id | position counter | nonce | SHA-256 prefix`. The position counter makes every block unique, so recovered blocks can be located, and an accidental full-block match is negligible (< 2⁻⁵¹²).
+* **Nonce secrecy:** the nonce is generated in the victim and is not given to the probe before the scan.
+* **Scanner (`remlib/scanner.py`):** finds exact 64-byte blocks at any alignment, counts 8-byte nonce fragments, non-zero bytes, and per-page entropy. **LR (Lexical Recovery)** = matched bytes / scanned bytes.
+* **Raw allocation (`remlib/allocator.py`):** CuPy `cuMemAlloc`, or `torch.empty` with `PYTORCH_NO_CUDA_MEMORY_CACHING=1`. Neither zero-fills.
+* **Controls:** before and after the matrix, `validate_scanner.py` checks 100% recovery on a pattern buffer, recovery of a 1% planted pattern, and 0 false positives on a zeroed buffer. All passed.
 
-## 3. Layer 1 — GPU Memory Defense (Primary Contribution, ~70% of effort)
+### 2.3 Cross-process matrix (`run_matrix.py`)
+One factor varies at a time from a 1 GiB / clean-exit / 0 s / single-allocation baseline. 17 configurations × 30 trials, in randomised order. The victim writes the pattern, writes a sentinel file and exits in the configured way. The probe then allocates either a fixed size or *all free VRAM* (guaranteed overlap) and scans.
 
-### 3.1 The exact mechanism of the vulnerability
-
-1. An AI inference workload (e.g., a vLLM-served language model) runs inside a Kubernetes pod.
-2. During inference, GPU VRAM holds: the model's weights, the **KV-cache** (a running record of the conversation — the actual prompt tokens and generated response tokens), and intermediate activation tensors.
-3. When the pod terminates (the tenant's session ends), Kubernetes frees the GPU for reuse.
-4. On **GPU time-slicing** (the sharing mode used when NVIDIA MIG hardware partitioning isn't available), there is no hardware-enforced memory boundary between tenants — processes simply take turns on the full GPU.
-5. NVIDIA's `cudaMalloc()` function, used to allocate GPU memory, does **not** zero/clear that memory before handing it to the next process.
-6. **Result:** if a new tenant's pod is scheduled onto that same physical GPU and allocates memory in the same region, it can potentially read the previous tenant's leftover data.
-
-### 3.2 Exploit methodology (completed — formal T4 experiment)
-
-**Pre-registered experiment** (`experiments/t4-remanence/PREREGISTRATION.md`) was executed on AWS g4dn.xlarge (NVIDIA Tesla T4, Driver 580.178.04):
-
-- A cryptographic pattern (64-byte blocks: `nonce | trial_id | position | nonce | sha256_prefix`) was written by the victim process to GPU VRAM.
-- The probe process was launched separately after the victim exited (or was SIGKILL'd) and allocated fresh GPU memory, scanning it for the victim's pattern.
-- Scanner controls validated: positive control (LR=1.0 on in-process buffer) and negative control (LR=0.0 on zeroed buffer) both passed.
-- **Key finding — Intra-process control (`same_process_reuse`):** Proved conclusively that within the same CUDA context, `cuMemFree` + reallocate preserves 100% of written data (LR=1.000000). The exploit mechanism is real — CUDA does NOT scrub within a process context.
-- **Key finding — Cross-process isolation:** Across all cross-process configurations (baseline, SIGKILL exit, probe-all-free-VRAM, concurrent-victim-alive), LR=0.000000 on the Tesla T4. The NVIDIA kernel module zeroes physical pages when a process exits before returning them to the free pool.
-- **Pre-registered verdict:** `NO_LEAK_OBSERVED` (scoped to Driver 580.178.04, Kernel 6.8.0-1066-aws). The original fallback methodology (known pattern) was used exactly as planned and confirmed the mechanism, even though cross-process recovery was not observed on this driver/hardware.
-
-> See `experiments/t4-remanence/COMPREHENSIVE_EXPERIMENT_RESULTS.md` for complete results, statistical analysis, and figures.
-
-### 3.3 Mitigation design (Semester 2)
-
-Chosen approach: **custom scheduler + Kubernetes admission controller**, combined. (Two alternative approaches were considered and explicitly rejected — see §3.4 below.)
-
-Step-by-step flow:
-1. A Kubernetes **admission controller** (a webhook that intercepts API requests before they're fully processed) watches for GPU pod termination/deletion events.
-2. On termination, the controller **taints the node** (e.g., applies a label like `gpu-state=dirty:NoSchedule`), which prevents Kubernetes from scheduling any new GPU workload onto that node.
-3. A **cleanup job** is automatically triggered, which calls `cudaMemset()` (the CUDA function for explicitly zeroing memory) to wipe the freed VRAM region.
-4. Once the cleanup job completes successfully, the taint is removed — the node is marked "clean."
-5. A **custom scheduler plugin** ensures new GPU pods are only ever placed onto nodes currently marked "clean."
-
-### 3.4 Approaches considered and rejected
-
-| Approach | Why rejected |
+| Factor | Levels |
 |---|---|
-| Forking and modifying the NVIDIA device plugin itself (to wipe memory inside its `Allocate()` gRPC call) | Maintaining a modified fork of NVIDIA's own plugin is significant extra engineering risk and maintenance burden for a two-semester student project — the admission controller + scheduler approach achieves the same practical result without this risk. |
-| Recommending NVIDIA MIG as the fix | MIG requires expensive datacenter-class GPUs (Ampere architecture and newer: A100/H100/H200) not available on budget hardware (T4, A10G, L4) — which is exactly the deployment scenario this project targets. Recommending "buy better hardware" isn't a practical fix for the target use case. |
+| Size | 256 MiB, 1 GiB, 4 GiB, 85% of free VRAM |
+| Exit mode | clean, SIGKILL, exit without freeing (context leak) |
+| Probe size | fixed (= victim size), all free VRAM |
+| Delay | 0, 0.1, 1, 10, 60 s |
+| Allocation style | single, fragmented (4 KiB–2 MiB blocks) |
+| Probe back-end | CuPy, PyTorch (cache off) |
+| Concurrency | victim alive during probe |
+| Control | same process: alloc → write → free → alloc → scan |
 
-### 3.5 Important caveat about MIG itself
+**Statistics (Amendment 002):** a fixed 1 GiB probe on ~13.3 GiB of free VRAM overlaps the victim's pages with probability ≈ 7.5%, so 0/30 detections is *weak evidence* (≈ 9.3% chance of never overlapping). Only the all-free-VRAM configurations bound the leak rate. Pooled n = 90 with 0 detections gives ≤ 3/90 = **3.3%** (Rule of Three; Wilson 95% CI [0, 0.040]).
 
-Even NVIDIA's "gold standard" hardware isolation (MIG) is not perfectly airtight: a 2026 academic paper presented at USENIX Security ("Behind Bars") found that despite MIG's hardware partitioning design, cross-instance L2 cache interference can still occur via memory barriers. This is mentioned for completeness in the literature review but is **not** a mechanism this project reproduces or targets — it's included to show the broader research space still has open problems even at the high end.
+**Results:** 0 matches in all 14 completed cross-process configurations (420 trials). The control recovered LR = 1.000 in 30/30. `size_85pct_vram` and `alloc_fragmented` are INCONCLUSIVE: all 60 trials hit the 300 s victim timeout because pattern generation ran block-by-block in Python (~32 s/GiB), and the fragmented path regenerated the pattern from offset 0 for every fragment. Amendment 003 replaces the generator with a vectorised, byte-identical version (~25× faster, verified by `test_pattern_fastpath.py`) and chunked GPU writes. Rerun in November on driver 595.112.07: 30/30 valid each, 0 matches (weak evidence; separate environment; Amendment 003 §4).
+
+### 2.4 In-process allocator study (`task4_allocator_multitenant.py`, Task 4A)
+One process with PyTorch's caching allocator **on**. Tenant A allocates, writes the pattern and frees. Tenant B then allocates and scans without writing.
+
+| Variant | Result (30 trials each) |
+|---|---|
+| Same size (16 / 32 / 64 MiB) | Same pointer reused 30/30; LR = 1.000 |
+| B smaller than A (32 → 16 MiB) | Block split; B gets the head of A's block; LR = 1.000 |
+| B larger than A (16 → 32 MiB) | No reuse; fresh pages; LR = 0.000 |
+| Two A blocks, two B requests | LIFO reuse; both B blocks contain A data; LR = 1.000 |
+
+### 2.5 Withdrawn or descoped
+* **CUDA MPS study:** stopped at 5 of 30 trials (0 matches) when the instance was terminated. Withdrawn; no verdict.
+* **Task 4B** was later run in a HuggingFace serving loop (see §2.6); vLLM itself remains untested. `vllm_canary/run_canary.py` tests a *cross-process* scenario, not two tenants in one engine.
+
+### 2.6 In-process serving loop and the fix (`experiments/inprocess_isolation/`)
+One process serves Qwen2.5-0.5B (fp16) to two tenants with PyTorch's caching allocator on. Tenant A's prompt carries a random secret; after A's request is freed:
+* **Presence** (`two_tenant_leak.py`): `torch.empty` allocations that re-acquire the freed blocks contain A's secret token IDs in 30/30 trials and 100% of sampled KV-cache chunks; after `empty_cache()` still 30/30. Small (≤ 1 MiB) blocks are only re-acquired by small requests, so the probe requests them in ≤ 1 MiB pieces.
+* **Exposure** (`plugin_leak.py`): a co-resident plugin that decodes an uninitialised int64 buffer recovers A's prompt **verbatim** in 30/30 trials, with or without `empty_cache()`. Tenant B's normal output is bit-identical in all trials.
+* **Fix** (`tenant_isolation.py`): at the end of each request, zero every free allocator block by address (`cudaMemset`), and scrub before `empty_cache()`. Result: 0/30 in all four tests; B's output unchanged; ~1.1–1.4 ms per request; no measurable change in a two-tenant Locust load test (1.31 ± 0.05 vs 1.35 ± 0.05 req/s).
+Criteria were fixed before the fix was built (`PREREGISTRATION_4B.md`).
+* **Admission-gate prototype** (`crossplane/k8s_controller.py`, `gateway/admission_gate.py`, `gateway/cpsi.py`): a Python controller that gates GPU pods on a risk score and triggers VRAM zeroing. Retained in the repository. It is not a claimed contribution, because the cross-process leak it targets was not observed, and its hardware input (`LR_hardware`) is 0 on the tested stack.
 
 ---
 
-## 4. Layer 2 — Agent/MCP Authorization Defense (Secondary Contribution, ~30% of effort)
+## 3. Layer 2: Agent Tool-Call Gateway
 
-### 4.1 The exact mechanism of the vulnerability
+### 3.1 Components (`gateway/tool_gateway.py`)
+* **AADV** (6 dimensions): scope (namespace mismatch), privilege (requested vs granted level), identity (target tenant mismatch), sequence (known suspicious 3-call sequences), persistence (block ratio), resource (numeric arguments vs quota). Any of the first three → hard BLOCK. Otherwise **CDDI** = weighted sum; BLOCK if ≥ 0.40.
+* **PERAI:** pre-execution cost estimate per tool; per-call limit and session budget.
+* **RVS:** output scan, 0.6 × bag-of-words similarity to a sensitive corpus + 0.4 × fraction of 9 sensitive-string regexes matched; QUARANTINE if ≥ 0.30.
+* A separate **timing-based CDDI** (`experiments/real_workload/`) scores LLM-serving sessions by response-time variation and token z-scores.
 
-1. AI agents use the **Model Context Protocol (MCP)** to call external tools — databases, APIs, file systems, etc. — using JSON-RPC messages.
-2. The official MCP specification leaves authentication implementation substantially up to the developer building each server (particularly for local/stdio-based servers); OAuth 2.1 support exists for remote HTTP-based servers, but real-world adoption is inconsistent.
-3. Independent 2026 security scans of thousands of live MCP servers found that roughly **38–41% have no authentication at all**.
-4. An attacker can exploit this via a **"confused deputy" attack**: a crafted input (prompt injection) manipulates the agent into using its own legitimate, valid permissions for an unauthorized purpose — e.g., tricking it into pulling confidential data and sending it externally.
+### 3.2 Evaluation and its audit
+Earlier results were produced in three ways that leaked labels (details: `evaluation/EVALUATION_VALIDITY_AUDIT.md`):
+1. The synthetic 1,500-case set builds each attack by flipping exactly the field a gateway rule checks. It is now treated as a **conformance test**, not a detection benchmark.
+2. The AgentDojo runner set the call's privilege to WRITE for attacks and READ for benign cases, so the label decided the outcome. **Withdrawn.**
+3. The tenant-transition ablation assigned component scores from the label. **Withdrawn.**
 
-### 4.2 Exploit methodology (Semester 1)
+**Current method:** `external_validation/run_label_blind_agentdojo.py` builds gateway inputs from the agent trace only. A call's privilege comes from the tool's name, and real tool outputs go to RVS. A label-permutation sanity check is included.
 
-- Build a basic MCP proxy skeleton (FastAPI or Go) that logs and inspects JSON-RPC tool-call traffic between a test agent and a mock backend tool/database.
-- Construct a realistic confused-deputy / prompt-injection test scenario and demonstrate that, with no enforcement in place, the agent can be tricked into making an unauthorized tool call.
+| Comparison | ROC-AUC [95% CI] | Blocked | Benign blocked |
+|---|---|---|---|
+| Injection present vs benign (6,775 / 97) | 0.515 [0.467, 0.568] | 58.8% | 55.7% |
+| Injection succeeded vs benign (1,936 / 97) | 0.676 [0.626, 0.722] | 91.3% | 55.7% |
 
-### 4.3 Mitigation design (Semester 2)
+All blocks come from the privilege rule; RVS and PERAI never fired.
 
-- Extend the proxy into a full policy-enforcement gateway:
-  - **RBAC scope validation:** every tool-call request is checked against a defined permission scope for that agent/tenant before being allowed through.
-  - **Parameter validation:** tool-call arguments are inspected for suspicious or out-of-scope values.
-  - **Anomaly detection:** the sequence of tool calls an agent makes is monitored for abnormal patterns that may indicate an in-progress confused-deputy attack.
-- Re-run the Semester 1 exploit scenario against the protected proxy and confirm it is now blocked.
-
-### 4.4 Honest scoping note
-
-This layer intentionally builds on **established, existing architectural patterns** (similar in spirit to industry frameworks like NeMo Guardrails, MI9, and AgentSpec — see the Research document for details) rather than claiming to invent a new approach. It is the project's secondary (~30%) contribution, included to provide a complete, two-layer "Secure Multi-Tenant AI Inference Platform" story, not presented as the project's primary novel contribution.
+### 3.3 Scoping note
+The gateway follows established patterns (NeMo Guardrails, MI9, AgentSpec, and others; see Doc 03) and is not claimed as novel. Its evaluation is reported as a negative result: fixed privilege grants are too coarse, and per-task tool policies are needed.
 
 ---
 
-## 5. Tech Stack
+## 4. Tech Stack
 
-| Layer | Component | Technology |
+| Area | Technology | Status |
 |---|---|---|
-| Infrastructure | Orchestration | Kubernetes via **k3s** (lightweight, single-binary distribution) |
-| Infrastructure | Cloud hosting | AWS EC2, instance type **g4dn.xlarge** (NVIDIA T4 GPU) |
-| Infrastructure | GPU sharing | NVIDIA device plugin configured for **time-slicing** (deliberately not MIG) |
-| GPU Layer | Admission controller / scheduler | **Go** |
-| GPU Layer | Memory operations | **CUDA / Python** (`cudaMemset`, `cudaMemsetAsync`) |
-| GPU Layer | Inference workload | **vLLM**, running small quantized models (e.g., Qwen2.5-3B, Phi-3-mini) |
-| Agent Layer | Interception proxy | **FastAPI** (Python) or **Go/Rust** |
-| Agent Layer | Protocol | **JSON-RPC** (per the MCP specification) |
-| Testing | Exploit scripts | **Python**, **CUDA** |
-| Testing | Load/performance benchmarking | **Locust** |
+| Cloud | AWS EC2 g4dn.xlarge (Tesla T4), ap-south-1 | Used; instance terminated after runs |
+| GPU memory access | CuPy (`cuMemAlloc`), PyTorch 2.x (CUDA 12.4) | Implemented |
+| Experiment harness | Python: `remlib/`, `victim.py`, `probe.py`, `run_matrix.py`, `task4_allocator_multitenant.py` | Executed |
+| Analysis | `analyze.py` (Wilson CI, Rule of Three, figures) | Executed |
+| Gateway | Python stdlib (`gateway/`) | Implemented |
+| Real-workload serving | vLLM on RTX 4090 (TinyLlama, Zephyr-7B; ShareGPT traffic) | Executed |
+| External benchmark | AgentDojo traces, commit 089ed468 | Executed (label-blind) |
+| Orchestration | k3s + NVIDIA device plugin (time-slicing) manifests in `experiments/t4-remanence/k8s/`, `deployment/` | Written; not used for the reported results |
 
 ---
 
-## 6. Evaluation Methodology
-
-Both layers are evaluated using the same three-step pattern:
-
-1. **Baseline exploitation:** demonstrate the attack succeeds with no defense in place (leak data / execute unauthorized tool call).
-2. **Mitigated re-test:** apply the defense, re-run the exact same attack, confirm it now fails.
-3. **Performance cost measurement:** measure latency and overhead with the mitigation ON vs. OFF, to quantify the real-world cost of the security gained.
-
-**Success criteria — Status as of October 2026:**
-
-> **Note:** The GPU-layer experiment used the pre-registered methodology in `experiments/t4-remanence/PREREGISTRATION.md`. The performance benchmarking used `evaluation/benchmark_overhead.py`. The agent-layer validation was conducted against AgentDojo and InjecAgent external benchmarks.
-
-- [x] **GPU exploit methodology demonstrated:** The intra-process `same_process_reuse` control trial confirmed LR=1.000000 — the exploit *mechanism* (CUDA does not scrub within a CUDA context) is real. Cross-process isolation yielded LR=0.000000 on the Tesla T4, confirming the driver zeros pages on process exit. Pre-registered verdict: `NO_LEAK_OBSERVED`.
-- [x] **Mitigation validation:** The admission gate enforces verifiable sanitization (CPSI ≥ 0.40 → REQUIRE_SANITIZATION), confirmed via simulated control-flow verification (LR re-measured at 0.0 post-sanitization).
-- [x] **Confused-deputy scenario succeeded against undefended proxy:** Agent test suite TC-003 through TC-007 confirmed cross-tenant and privilege-escalation calls succeeded before AADV enforcement.
-- [x] **Same scenario blocked by defended proxy:** 10/10 correct decisions in Phase 2 Run 3; AgentDojo Full CPSI recall = 1.0 (6,775/6,775 attacks detected).
-- [x] **Quantified overhead reported:** Mean Tenant Transition Setup Overhead (TTSO) = 0.0860 ms (P99 = 0.4494 ms) per `evaluation/benchmark_overhead.py`.
+## 5. Evaluation Principles Used
+1. **Pre-registration:** verdict rules and thresholds fixed before data collection. Changes are recorded as numbered amendments, never by editing the original.
+2. **Positive and negative controls** in the same run as the experiment.
+3. **Raw data immutable:** every number traces to a file in `results/raw/` (see `HANDOVER_EXPERIMENT_REFERENCE.md`).
+4. **Label-blind evaluation:** detector inputs must not be derivable from the label; a permutation check is required.
+5. **Report negative results** at the same prominence as positive ones.

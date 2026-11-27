@@ -1,72 +1,56 @@
-# Threat Model: Multi-Tenant LLM Accelerators
+# Threat Model: Multi-Tenant AI Inference on Shared GPUs
 
-This document formally maps the Identity-Bound Cross-Plane Security Control architecture to the existing threat literature and explicitly outlines the limitations of the evaluation.
+This document defines the trust boundaries the project studies, links each to prior work, and states the limits of the evidence.
 
-## 1. Hardware Remanence & Data Exfiltration
-**Reference Literature**: *LeftoverLocals (2024)*
+## 1. Trust Boundaries
 
-LeftoverLocals demonstrated that VRAM structures on specific consumer GPUs (Apple, AMD, Qualcomm) could be read by a secondary process if the memory was not securely zeroed by the driver upon context switch.
+| # | Boundary | Who is on each side | Status from our measurements |
+|---|---|---|---|
+| B1 | **Process / container / pod teardown** on one GPU (time-slicing, no MIG) | Tenant A's process exits; Tenant B's process allocates afterwards | **Holds** on the tested stack. 0 bytes recovered in 420 valid trials; ≤ 3.3% upper bound over 90 guaranteed-overlap trials |
+| B2 | **Concurrent processes** on one GPU | A holds memory while B allocates all free VRAM | **Holds.** 30/30 trials, 0 matches (MMU isolation sanity check) |
+| B3 | **Requests inside one process** (shared inference server) | Tenant A's request frees tensors; Tenant B's request allocates in the same process | **Does not hold at the allocator.** PyTorch's caching allocator reuses freed blocks unscrubbed (LR = 1.000) |
+| B4 | **Inference-engine semantics** (KV-cache blocks, attention masks, prefix caching) | Tenant B's prompt processed by the same engine after Tenant A's | **Exposed to co-resident code, not to the API.** Plugin read of an uninitialised buffer recovered the prior prompt in 30/30 trials (also after `empty_cache()`); the next tenant's normal output was bit-identical in 90/90. TenantIsolation: 0/30 |
+| B5 | **Agent ↔ tool** (MCP / function calling) | An LLM agent acting for a user; tools and the data they return, which may carry injected instructions | Gateway prototype evaluated; see §3 |
 
-**Our Architecture's Stance:**
-Phase 1 formal pre-registered empirical testing on an **NVIDIA Tesla T4** (AWS g4dn.xlarge, Driver 580.178.04) and a secondary local pilot on an NVIDIA GeForce RTX 2050 demonstrated a Lexical Recovery (LR) rate of 0.0% across all cross-process configurations (pre-registered verdict: `NO_LEAK_OBSERVED`), confirming that patched NVIDIA drivers perform cross-process page-zeroing at the kernel module level (`nvidia.ko` / `nvidia-uvm.ko`). An earlier preliminary run on a bare-metal NVIDIA RTX 3050 Laptop GPU produced the same result. However, because hardware architectures and driver versions are heterogeneous across cloud providers, our architecture **does not assume** this protection.
+Tested stack for B1–B3: NVIDIA Tesla T4 (AWS g4dn.xlarge), driver **595.91.07**, Linux 6.8.0-1066-aws, CUDA runtime 12.4, persistence mode on. Pilot runs on driver 580.178.04 (T4) and 555.97 (RTX 2050, Windows WDDM) gave the same result.
 
-The Admission Gate (Phase 3) enforces a *Verifiable Sanitization* pass whenever the prior tenant's behavioural anomaly (CPSI) breaches the required threshold, effectively treating the driver-level threat as conditional and neutralizing it dynamically.
+## 2. GPU Memory Remanence
 
-The absence of remanence on tested NVIDIA hardware does not diminish the architectural motivation for CPSI's hardware-state plane. First, cloud GPU fleets are heterogeneous: AWS, GCP and Azure all offer AMD Instinct and, increasingly, Apple Silicon inference endpoints where LeftoverLocals confirmed remanence. Second, CPSI's defense-in-depth design means behavioral detection (CDDI, RVS) operates independently of hardware state — the system remains effective even when hardware sanitization is present, and adds a critical layer when it is absent.
+**Reference literature:** *LeftoverLocals* (CVE-2023-4969, Trail of Bits, 2024) showed that GPU local memory on Apple, AMD, Qualcomm and Imagination GPUs could be read by another process. NVIDIA stated its products were not affected.
 
-## 2. Prompt-Driven Privilege Escalation
-**Reference Literature**: *InjecAgent (2023)*
+**Attacker model (B1/B2):** an unprivileged co-tenant that can run CUDA code on the same physical GPU after (or while) the victim runs, and can allocate uninitialised device memory (`cuMemAlloc`, `torch.empty` with caching disabled).
 
-InjecAgent highlights how LLMs can be tricked via prompt injection into executing malicious API/tool calls that the underlying user did not authorize.
+**Result:** on the tested stack the driver hands cross-process allocations back zeroed, so this attacker recovers nothing. A scrubbing admission controller (the project's original plan) would therefore mitigate nothing measurable here, and it is not presented as a contribution. This says nothing about other vendors, older drivers, vGPU/SR-IOV, MIG, or GPUs we did not test.
 
-**Our Architecture's Stance:**
-The Phase 2 Agent Divergence (CDDI) engine mitigates this by enforcing strict identity bounds at the API gateway layer:
-- $D_{scope}$: Binary tracking of cross-tenant namespace requests.
-- $D_{privilege}$: Ordinal normalization of requested action against granted token.
-- $D_{identity}$: Cross-tenant target isolation.
+**Attacker model (B3):** a tenant whose requests are served by the same process as the victim's. Examples include multi-tenant inference servers, notebook/kernel sharing, and plugin or tool code running inside the server.
 
-By binding the agent's identity to the API payload, we strip the LLM's autonomy to pivot across scopes, limiting attacks to the tenant's own isolated environment.
+**Result:** freed tensors keep their contents and are reused as the next allocation, so stale data is present. Reading it requires an uninitialised read inside the shared process (for example `torch.empty` without a write, a bug, or code running in the server). Whether a normal serving API exposes it to a remote tenant is the open B4 question.
 
-## 3. Resource Amplification & Denial of Service
-**Reference Literature**: *ScopeGate (2024)*
+**Candidate mitigations for B3 (not implemented):** per-tenant allocator pools, zero-on-free for tensors that hold tenant data, or a process per tenant.
 
-Resource exhaustion attacks via malformed prompts can tie up expensive GPU resources (e.g., generating infinite loops or excessive context window queries).
+## 3. Agent Tool-Call Exploitation
 
-**Our Architecture's Stance:**
-The Pre-Execution Resource Anomaly Index (PERAI) tracks the predicted compute cost ($\hat{C}$) against empirical actuals ($C_{actual}$). It enforces both a strict per-call limit and a rolling session budget. In Phase 2 trials, PERAI maintained a 95.03% estimation accuracy.
+**Reference literature:** InjecAgent (2024), AgentDojo (2024) on indirect prompt injection; CVE-2025-49596 (MCP Inspector RCE); scans finding roughly 38–41% of public MCP servers unauthenticated.
 
----
+**Attacker model:** content an agent reads (tool outputs, documents, e-mails) carries instructions that make the agent misuse its legitimate tool permissions (a confused deputy).
 
-## 4. Limitations and External Validity
+**Gateway stance:** the gateway enforces identity, scope and privilege per call (AADV), a cost budget (PERAI), and an output scan (RVS).
 
-The following strict limitations govern the interpretation of this project's empirical results:
+**Measured effectiveness (label-blind, AgentDojo gpt-4o traces):** the gateway cannot detect whether an injection is present (ROC-AUC 0.515). It blocks 91% of *successful* attacks because they need a write-type tool call, but it also blocks 56% of benign tasks. RVS and PERAI never fired. In practice this is a read-only allowlist. A per-task tool policy is required before it can be a usable defense. Earlier numbers from evaluations that leaked labels are withdrawn; see `evaluation/EVALUATION_VALIDITY_AUDIT.md`.
 
-### Hardware Limitation
-The formal pre-registered physical remanence experiment was performed on an **NVIDIA Tesla T4** (AWS g4dn.xlarge, Driver 580.178.04, Linux Kernel 6.8.0-1066-aws), with a secondary local pilot on an NVIDIA GeForce RTX 2050 (Driver 555.97, WDDM). An earlier preliminary run on a bare-metal NVIDIA GeForce RTX 3050 Laptop GPU also yielded zero Lexical Recovery. All three configurations produced `NO_LEAK_OBSERVED` (LR = 0.000000 on all cross-process configurations).
+## 4. Limitations
 
-### GPU-Family and Driver Limitation
-The remanence results obtained on the Tesla T4 (Driver 580.178.04) and RTX 2050 (Driver 555.97) do not generalize to all accelerators. Remanence behavior heavily depends on specific driver behavior, firmware versions, and architectural isolation configurations. Results are scoped explicitly to the tested hardware-driver-kernel combinations documented in `experiments/t4-remanence/COMPREHENSIVE_EXPERIMENT_RESULTS.md`.
+* **Hardware scope.** One formal platform (T4, driver 595.91.07). A100, RTX 4090 and RTX 2050 results are single spot-check runs. The early "RTX 3050" runs in `PROGRESS_TRACKER.md` were recorded on the team's laptop, which `nvidia-smi` reports as an RTX 2050; that device label is unverified.
+* **Statistical scope.** Fixed-size-probe configurations have ≈ 9.3% probability of zero overlap in 30 trials, so they are weak evidence on their own. The ≤ 3.3% bound rests on the 90 all-free-VRAM trials.
+* **Reruns.** `size_85pct_vram` and `alloc_fragmented` timed out in October; after the generator fix they were rerun in November on driver 595.112.07 (30/30 valid each, 0 matches) and are reported as a separate environment. The MPS study was withdrawn at n = 5.
+* **In-process scope.** The serving-loop test uses one small model (Qwen2.5-0.5B) on one consumer GPU (RTX 2050) with HuggingFace `generate`; vLLM/TGI manage KV memory differently and are untested. The attacker is code inside the server process, not a remote API client.
+* **Pattern-based detection.** The scanner looks for a known 64-byte pattern. It cannot detect transformed or partially overwritten data, and it does not try to reconstruct real prompts or weights.
+* **In-process scope.** Task 4A tests the PyTorch caching allocator directly, not a serving engine.
+* **Gateway evaluation.** The synthetic 1,500-case set is a conformance test only. AgentDojo has 97 benign episodes (wide confidence intervals) and no tenant concept, so scope/identity checks are untested there.
+* **Security boundary.** The host, driver, orchestrator and gateway are assumed uncompromised. Hypervisor or root compromise is out of scope.
 
-### Simulated-Control Limitation
-Because physical remanence on the evaluation hardware was identically zero, the effectiveness of the *sanitization* routines (e.g., VRAM flushing) in Phase 3 is evaluated via simulated control-flow verification logic, rather than a secondary physical recovery demonstration.
+## 5. Non-Goals
 
-### Synthetic-Data Limitation
-The internal cross-plane evaluation relies on synthetic dataset generation (1,500 continuous evaluation cases, 500 tenant-transition cases). These results provide evidence of continuous discrimination boundaries but do not establish or predict production incident rates.
-
-### Benchmark Limitation
-AgentDojo and InjecAgent provide valuable external stress testing, but these public benchmarks do not cover the entire multidimensional deployment space. Furthermore, metrics on these benchmarks do not guarantee identical outcomes on differing populations.
-
-### Model Dependence
-Agent behavioral trajectories and tool-call sequences depend inherently on the underlying foundation model and its specific inference configuration.
-
-### Observability Limitation
-External benchmark environments (such as remote AgentDojo executions) may not expose all infrastructure telemetry required by Full CPSI (e.g., GPU remanence). In such cases, infrastructure components are explicitly tagged as non-observable.
-
-### Security-Boundary Limitation
-The architecture assumes that the core orchestrator, container execution runtime, and the API gateway itself remain fundamentally uncompromised. Root-level breaches of the host hypervisor bypass this tenant-level enforcement.
-
-### Non-Goals
-This project explicitly excludes:
-- KV-cache leakage replication and defenses.
-- Persistent state attacks via PostgreSQL/vector-store mechanisms.
-- Hardware-level side channels such as GPUBreach or Rowhammer replication.
+* Side channels (cache timing, MIG L2 interference), Rowhammer-class attacks (GPUHammer), compression side channels (GPU.zip).
+* Confidential-computing / TEE deployments.
+* Persistent-state attacks through databases or vector stores.

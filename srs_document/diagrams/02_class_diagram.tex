@@ -1,0 +1,159 @@
+% ==============================================================================
+% DIAGRAM 2: CLASS DIAGRAM
+% ==============================================================================
+% Preamble requirements:
+% \usepackage{tikz}
+% \usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc}
+
+\begin{figure}[h!]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tikzpicture}[
+    font=\footnotesize,
+    umlclass/.style={
+        draw, thick, rectangle, fill=white, align=left, inner sep=6pt
+    },
+    inheritarrow/.style={
+        ->, >=open triangle 60, thick
+    },
+    assocarrow/.style={
+        ->, >=Stealth, thick
+    },
+    deparrow/.style={
+        ->, >=Stealth, dashed, thick
+    }
+]
+
+% PatternBlock
+\node[umlclass] (pattern) at (0, 8.5) {
+\textbf{remlib.pattern.PatternBlock}\\
+\hline
++ nonce: bytes (16B)\\
++ trial\_id: int (uint64)\\
++ block\_size: int = 64\\
+\hline
++ nonce\_hex(): str\\
++ \_checksum(): bytes (16B SHA-256)\\
++ make\_block(position: int): bytes\\
++ verify\_block(data: bytes, pos: int): bool
+};
+
+% GPUAllocator
+\node[umlclass] (allocator) at (-6.2, 8.5) {
+\textbf{remlib.allocator.GPUAllocator}\\
+\hline
++ backend: AllocatorBackend\\
++ size\_bytes: int\\
+- \_dev\_ptr: MemoryPointer / Tensor\\
+\hline
++ allocate\_raw(): void\\
++ read\_back(): bytes\\
++ free(): void
+};
+
+% Scanner
+\node[umlclass] (scanner) at (-6.2, 4.2) {
+\textbf{remlib.scanner.ScanResult}\\
+\hline
++ exact\_block\_matches: int\\
++ scanned\_bytes: int\\
++ matched\_bytes: int\\
++ lr: float\\
++ nonzero\_fraction: float\\
++ pages\_with\_nonzero: int\\
++ page\_entropy\_mean: float\\
+\hline
++ compute\_metrics(): void\\
++ to\_dict(): dict
+};
+
+% ToolGateway
+\node[umlclass] (gateway) at (0, 3.5) {
+\textbf{gateway.tool\_gateway.ToolGateway}\\
+\hline
++ PRIVILEGE\_LEVELS: dict[str, int]\\
++ SUSPICIOUS\_SEQUENCES: list[tuple]\\
++ RESOURCE\_QUOTA: int = 1000\\
++ CDDI\_SOFT\_THRESHOLD: float = 0.40\\
+\hline
++ load\_session(): dict\\
++ save\_session(state: dict): void\\
++ compute\_aadv(identity: dict, req: dict): tuple\\
++ compute\_cddi(aadv: dict): float\\
++ evaluate(identity: dict, req: dict, s: dict): dict
+};
+
+% PERAI
+\node[umlclass] (perai) at (6.5, 7.5) {
+\textbf{gateway.perai.PERAIEstimator}\\
+\hline
++ TOOL\_BASE\_COST: dict[str, float]\\
++ PER\_UNIT\_COST: float = 0.01\\
++ CALL\_HARD\_LIMIT: float = 200.0\\
++ SESSION\_BUDGET: float = 500.0\\
+\hline
++ estimate\_cost(tool, params): float ($\hat{C}$)\\
++ evaluate\_perai(tool, params, budget, actual): dict
+};
+
+% RVS
+\node[umlclass] (rvs) at (6.5, 3.0) {
+\textbf{gateway.rvs.RVSAnalyzer}\\
+\hline
++ REFERENCE\_CORPUS: list[str]\\
++ SSR\_PATTERNS: dict[str, str] (9 regex)\\
++ RVS\_WEIGHT\_SR: float = 0.60\\
++ RVS\_WEIGHT\_SSR: float = 0.40\\
+\hline
++ \_tokenize(text: str): list[str]\\
++ \_cosine(a: str, b: str): float\\
++ evaluate\_rvs(simulated\_output: str): dict
+};
+
+% CPSI
+\node[umlclass] (cpsi) at (0, -1.8) {
+\textbf{gateway.cpsi.CPSIEngine}\\
+\hline
++ ADMISSION\_THRESHOLD: float = 0.40\\
+\hline
++ compute\_cpsi(session\_state: dict, lr: float): dict\\
++ evaluate\_admission(file: str, lr: float): dict
+};
+
+% AdmissionGate
+\node[umlclass] (admitgate) at (-6.2, -1.8) {
+\textbf{gateway.admission\_gate.AdmissionGate}\\
+\hline
++ TARGET\_DEVICE: str = ``GPU-0''\\
+\hline
++ execute\_sanitization(): dict\\
++ process\_gpu\_allocation\_request(tenant\_b): void
+};
+
+% K8sController
+\node[umlclass] (k8sctrl) at (-3.1, -5.5) {
+\textbf{crossplane.k8s\_controller.CrossPlaneOrchestrator}\\
+\hline
++ GATEWAY\_URL: str = ``http://localhost:8000''\\
+\hline
++ evaluate\_pod\_admission(tenant\_id: str, pod: str): bool\\
++ watch\_pods(): void
+};
+
+% Relationships
+\draw[assocarrow] (allocator) -- node[above, font=\scriptsize] {streams bytes} (scanner);
+\draw[assocarrow] (pattern) -- node[right, font=\scriptsize] {verifies pattern} (scanner);
+\draw[deparrow] (gateway) -- node[above, font=\scriptsize] {pre-exec quota} (perai);
+\draw[deparrow] (gateway) -- node[above, font=\scriptsize] {post-exec quarantine} (rvs);
+\draw[assocarrow] (gateway) -- node[right, font=\scriptsize] {persists telemetry} (cpsi);
+\draw[assocarrow] (admitgate) -- node[above, font=\scriptsize] {queries risk} (cpsi);
+\draw[deparrow] (admitgate) -- node[left, font=\scriptsize] {verifies zero $LR$} (scanner);
+\draw[assocarrow] (k8sctrl) -- node[left, font=\scriptsize] {invokes gate} (admitgate);
+\draw[deparrow] (k8sctrl) -- node[right, font=\scriptsize] {HTTP GET /session} (cpsi);
+
+\end{tikzpicture}
+}
+\caption{System Class Diagram: Modules, Interfaces, and Data Structures}
+\label{fig:class_diagram}
+\par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
+\end{figure}

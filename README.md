@@ -1,146 +1,112 @@
-# Secure Multi-Tenant AI Inference Platform
-## Identity-Bound Cross-Plane Security Control for Multi-Tenant LLM Accelerators
+# Where GPU Isolation Holds and Where It Breaks
+## An Empirical Isolation-Boundary Study of Multi-Tenant AI Inference, with an Agent Tool-Call Gateway
 
-[![Status](https://img.shields.io/badge/Status-Validated%20(October%202026)-success.svg)]()
+[![Status](https://img.shields.io/badge/Status-Study%20complete-success.svg)]()
 [![Hardware](https://img.shields.io/badge/Hardware-NVIDIA%20Tesla%20T4%20(AWS%20g4dn.xlarge)-blue.svg)]()
-[![Orchestration](https://img.shields.io/badge/Orchestration-Kubernetes%20(k3s)-orange.svg)]()
 [![License](https://img.shields.io/badge/License-Apache%202.0-lightgrey.svg)]()
 
-This repository contains the complete implementation, pre-registered empirical remanence experiments, evaluation suites, and documentation for **Identity-Bound Cross-Plane Security Control** in shared GPU inference infrastructure.
+This repository holds a pre-registered study of GPU memory remanence between AI-inference tenants, the experiment harness and raw data behind it, and a tool-call security gateway for AI agents.
 
 ---
 
-## 1. Executive Summary
+## 1. Summary
 
-Shared GPU infrastructure for AI inference faces multi-layer security risks:
-1. **Infrastructure Plane (GPU VRAM Remanence):** Time-sliced GPU sharing lacks hardware-enforced memory isolation boundaries between sequential tenant workloads.
-2. **Semantic Plane (Agent Tool Exploitation):** Autonomous agents operating over protocols such as the Model Context Protocol (MCP) frequently run without enforced authorization, creating vulnerability to prompt injection, confused-deputy attacks, and resource amplification.
+The project began by assuming that GPU memory leaks between Kubernetes tenants when a pod ends, and planned a scrubbing admission controller to fix it. The measurements did not support that assumption, so the project was reframed (see [`HANDOVER_ARCHITECTURAL_DECISIONS.md`](HANDOVER_ARCHITECTURAL_DECISIONS.md)) as a study of **where the isolation boundary actually is**.
 
-### Key Empirical Findings
-- **Intra-Process Remanence Confirmed ($LR = 1.000000$):** Within a single CUDA context, uninitialized allocations after `cuMemFree` retain 100% of prior data, proving CUDA runtime allocators do not scrub memory.
-- **Cross-Process Zeroing Confirmed ($LR = 0.000000$, `NO_LEAK_OBSERVED`):** Across OS process boundaries on modern patched NVIDIA drivers (Tesla T4 with Driver 580.178.04, RTX 2050 with Driver 555.97), the kernel driver module (`nvidia.ko` / `nvidia-uvm.ko`) zeroes physical pages upon process exit or `SIGKILL`. Remanence is **hardware- and driver-conditional**.
-- **Cross-Plane Synthesis (CPSI):** Because cloud fleets cannot guarantee driver compliance across heterogeneous nodes, our system synthesizes semantic divergence (CDDI), resource bounds (PERAI, 95.03% accuracy), output data risk (RVS), and hardware state into a unified metric:
-  $$CPSI = \max(CDDI,\; RVS,\; PERAI_{\mathrm{budget}},\; LR_{\mathrm{hardware}})$$
-- **Security-Event Coverage:** Full CPSI achieves an ROC-AUC of 0.8741 (1.0000 on AgentDojo) and uniquely prevents **58 unsafe tenant transitions** that completely bypass isolated single-plane defenses, adding a negligible mean setup overhead of **0.0860 ms** (TTSO).
+### Findings
+
+| Boundary | Result | Evidence |
+|---|---|---|
+| **Between processes** (pod / container / process teardown) | **Holds.** 0 bytes recovered in 420 valid cross-process trials on a Tesla T4 (driver 595.91.07). In the 90 trials where the probe was guaranteed to overlap the freed memory, the 95% upper bound on the leak rate is **≤ 3.3%** (Rule of Three). | `experiments/t4-remanence/` |
+| **Inside one process** (several tenants served by one PyTorch / inference-engine process) | **Breaks at the allocator.** PyTorch's caching allocator hands freed buffers to the next request unscrubbed: **100% of the previous tenant's pattern recovered** (LR = 1.000) for same-size, smaller-size and LIFO-ordered reuse; 0% when the new request is larger (fresh, zeroed pages). | 180 trials, Task 4A |
+| **Inside an LLM serving loop** (Qwen2.5-0.5B, one process, two tenants) | **Leaks to co-resident code.** A plugin reading an uninitialised buffer recovered the previous tenant's prompt as text in **30/30** trials, also after `torch.cuda.empty_cache()`. Normal generation for the next tenant was unaffected (90/90 bit-identical). **TenantIsolation** (scrub freed memory on each tenant switch) cut leaks to **0/30** at ~1.4 ms per request. | `experiments/inprocess_isolation/` |
+
+The cross-process result is scoped to the tested driver, kernel and GPU. It is not a claim about all NVIDIA hardware, and certainly not about other vendors (see LeftoverLocals in [`THREAT_MODEL.md`](THREAT_MODEL.md)).
+
+### Agent tool-call gateway (secondary contribution)
+The gateway (`gateway/`) checks every tool call against an identity and privilege policy (AADV/CDDI), a pre-execution cost model (PERAI) and an output scanner (RVS). An audit on 2026-11-26 ([`evaluation/EVALUATION_VALIDITY_AUDIT.md`](evaluation/EVALUATION_VALIDITY_AUDIT.md)) found **label leakage** behind several earlier headline numbers. The internal ROC-AUC 0.8741, AgentDojo ROC-AUC 1.0 / 100% recall, and "58 unique cross-plane preventions" are withdrawn. On a label-blind AgentDojo re-evaluation, the gateway cannot tell whether an injection is present (ROC-AUC 0.515). It flags 91% of *successful* attacks, but also 56% of benign tasks, because its only active signal is "the agent called a write-type tool".
 
 ---
 
-## 2. Repository Layout
+## 2. Key Numbers
+
+| Dimension | Value | Source |
+|---|---|---|
+| Cross-process trials (valid / scheduled) | 420 cross-process + 30 intra-process controls / 510 | `results/raw/matrix_20261005T083343Z.jsonl` |
+| Cross-process exact pattern matches | **0** in all 14 completed cross-process configurations | same |
+| Guaranteed-overlap bound (n = 90 pooled) | **≤ 3.3%** (Wilson 95% CI [0.000, 0.040]) | Amendment 002 |
+| Fixed-size probe configurations | 0/30 each, *weak evidence* (≈ 9.3% chance a 1 GiB probe never overlaps in 30 trials) | Amendment 002 |
+| Intra-process control `same_process_reuse` | LR = 1.000 (16,777,216 blocks per trial, 30/30) | matrix log |
+| PyTorch allocator multi-tenancy (Task 4A) | 150/150 reuse trials LR = 1.000; 30/30 larger-request trials LR = 0.000 | `results/raw/task4_allocator_20261006T151854Z.jsonl` |
+| `size_85pct_vram`, `alloc_fragmented` | Oct: 60 timeouts. After the generator fix, Nov rerun (driver 595.112.07): 30/30 valid each, 0 matches (weak evidence; reported separately) | Amendment 003 §1, §4 |
+| CUDA MPS study | Withdrawn (5 of 30 trials completed, 0 matches) | Amendment 003 §2 |
+| Spot checks, other GPUs | A100 PCIe-40GB (2 runs), RTX 4090 (1 run), RTX 2050 local pilot: LR = 0 (single runs, not n = 30 studies) | `PROGRESS_TRACKER.md` |
+| Gateway, AgentDojo label-blind | ROC-AUC 0.515 (injection present), 0.676 (injection succeeded); FPR 55.7% | `external_validation/results/label_blind_agentdojo.json` |
+| Gateway, vLLM real workload (timing CDDI) | FPR 1.53%; sweep-probe TPR 42.5% (5 q) / 77.5% (10 q); burst & oracle 0% | `experiments/real_workload/` |
+| Gateway per-call overhead | mean 0.0860 ms, P99 0.4494 ms (single client) | `evaluation/benchmark_overhead.py` |
+
+---
+
+## 3. Repository Layout
 
 ```
 Multi-Tenant-GPU-Memory-Remanence/
-├── README.md                           # This entry point
-├── PROJECT_ARCHITECTURE.md             # Core immutable architectural design & formulations
-├── PROGRESS_TRACKER.md                 # Authoritative task-by-task execution log
-├── THREAT_MODEL.md                     # Formal threat mapping, literature links & limitations
-├── PAPER_RESULTS_SECTION.md            # Submission-ready evaluation & ablation results
-├── requirements.txt                    # Python environment dependencies
-│
-├── Project docs/                       # Comprehensive self-contained project guides
-│   ├── 01_Project_Master_Overview.md   # Top-level problem, solution, outcomes & abstract
-│   ├── 02_Technical_Architecture_and_Methodology.md # Component deep dive & validation flow
-│   ├── 03_Research_Prior_Art_and_Novelty.md         # Literature review & audited novelty claims
-│   ├── 04_Roadmap_Timeline_and_Milestones.md       # Week-by-week timeline & completion criteria
-│   ├── 05_Team_Roles_and_Responsibilities.md       # 4-role distribution & execution records
-│   ├── 06_Infrastructure_and_Setup_Guide.md        # Cloud setup & AWS T4 execution manifest
-│   └── 07_FAQ_Defense_Prep_and_Glossary.md         # Comprehensive glossary & defense prep Q&A
-│
+├── README.md                     # This file
+├── THREAT_MODEL.md               # Trust boundaries, literature, limitations
+├── HANDOVER_*.md                 # Handover set: brief, decisions, experiment reference, technical guide
+├── Project docs/01..07           # Capstone documentation set
 ├── experiments/
-│   ├── gpu-baseline/                   # Preliminary bare-metal experiments (RTX 3050, LR=0.0)
-│   ├── t4-remanence/                   # Formal pre-registered T4 experiment suite
-│   │   ├── PREREGISTRATION.md          # Fixed pre-registered trial rules and hypotheses
-│   │   ├── COMPREHENSIVE_EXPERIMENT_RESULTS.md # Detailed 10-trial pilot report
-│   │   ├── remlib/                     # Cryptographic pattern generator & CuPy allocator
-│   │   ├── results/                    # Environment manifests, validation logs & figures
-│   │   ├── vllm_canary/                # vLLM realistic workload canary
-│   │   └── k8s/                        # Time-sliced Kubernetes manifests
-│   ├── real_workload/                  # Real vLLM serving on RTX 4090 (ShareGPT, Zephyr-7B, TinyLlama)
-│   ├── baselines/                      # Heuristic baseline comparison (length, keyword, frequency)
-│   ├── h5/                             # Bootstrap confidence intervals for Hypothesis H5
-│   └── perai/                          # Resource estimation baseline comparisons
-│
-├── MATRIX PROOF/                       # 27 execution proof screenshots across cloud & local GPUs
-├── gateway/                            # Semantic Plane Security Gateway
-│   ├── tool_gateway.py                 # Multi-plane agent gateway (AADV, CDDI, PERAI, RVS)
-│   ├── perai.py                        # Pre-Execution Resource Amplification Index
-│   ├── rvs.py                          # Residual Vulnerability Score (SR + SSR)
-│   ├── cpsi.py                         # Cross-Plane Security Index calculation
-│   └── admission_gate.py               # Identity-bound GPU handover & sanitization gate
-│
-├── crossplane/
-│   └── k8s_controller.py               # Kubernetes cross-plane admission controller
-│
-├── evaluation/
-│   ├── benchmark_overhead.py           # TTSO latency measurement suite
-│   ├── cross_plane_ablation.py         # 500-pair counterfactual cross-plane ablation
-│   └── results/                        # Raw evaluation metrics, matrices & figures
-│
-├── external_validation/                # External benchmarks (AgentDojo, InjecAgent)
-├── deployment/
-│   ├── docker/                         # Agent & Gateway Dockerfiles + Compose
-│   └── kubernetes/                     # Kubernetes manifests
-│
-└── research/                           # Research audit suite & methodology notes
-    ├── FINAL_RESEARCH_STATUS.md        # Formal research closure status
-    ├── PAPER_CLAIM_AUDIT_FINAL.md      # Language audit against overstatement
-    ├── RESEARCH_COMPLETION_AUDIT.md    # Hypothesis-to-evidence matrix
-    └── CPSI_METHODOLOGICAL_JUSTIFICATION.md # Monotonicity & max-operator rationale
+│   ├── t4-remanence/             # Pre-registered GPU remanence study (primary contribution)
+│   │   ├── PREREGISTRATION*.md   # Original plan + Amendments 001-003
+│   │   ├── REPORT.md             # Scientific report
+│   │   ├── remlib/               # Pattern generator, scanner, raw allocator
+│   │   ├── victim.py, probe.py, run_matrix.py
+│   │   ├── task4_allocator_multitenant.py   # In-process allocator study (Task 4A)
+│   │   ├── test_pattern_fastpath.py         # Equivalence test for Amendment 003
+│   │   └── results/raw/          # Immutable raw JSON/JSONL logs
+│   ├── gpu-baseline/             # Early bare-metal runs (Sept 2026)
+│   └── real_workload/            # vLLM serving evaluation of timing-CDDI (RTX 4090)
+├── gateway/                      # Agent tool-call gateway (AADV/CDDI, PERAI, RVS)
+├── evaluation/                   # Gateway evaluation; EVALUATION_VALIDITY_AUDIT.md
+├── external_validation/          # AgentDojo; run_label_blind_agentdojo.py is canonical
+├── crossplane/, gateway/admission_gate.py, gateway/cpsi.py
+│                                 # Earlier admission-gate / CPSI prototype (retained, not a claimed contribution)
+└── deployment/                   # Docker & Kubernetes manifests
 ```
 
 ---
 
-## 3. Quick Start & Replication
+## 4. Reproducing
 
-### Environment Setup
 ```bash
-# Clone and enter the repository
-git clone https://github.com/DivKiller1/Multi-Tenant-GPU-Memory-Remanence.git
-cd Multi-Tenant-GPU-Memory-Remanence
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r experiments/t4-remanence/requirements.txt
 
-# Install dependencies
-python -m venv .venv
-source .venv/bin/activate  # Or on Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+cd experiments/t4-remanence
+python validate_scanner.py                 # scanner positive/negative controls; must pass first
+python test_pattern_fastpath.py            # pattern generator equivalence (Amendment 003)
+python run_matrix.py --n-trials 30         # cross-process matrix (Linux + NVIDIA GPU)
+python task4_allocator_multitenant.py --n-trials 30
+python analyze.py                          # statistics, figures, aggregated_stats.json
 ```
 
-### Running the Gateway & Admission Gate
+Gateway, label-blind AgentDojo evaluation (needs the AgentDojo run traces; the clone command is in the script's docstring):
 ```bash
-# 1. Execute agent tool calls through the three-plane gateway
-python gateway/tool_gateway.py < path/to/sample_payload.json
-
-# 2. Evaluate admission gating for Tenant B on GPU-0
-python gateway/admission_gate.py
-```
-
-### Reproducing Benchmark Overhead & Ablation
-```bash
-# Measure Tenant Transition Setup Overhead (TTSO)
-python evaluation/benchmark_overhead.py
-
-# Run paired cross-plane ablation analysis
-python evaluation/cross_plane_ablation.py
+python external_validation/run_label_blind_agentdojo.py --runs-dir <agentdojo>/runs/gpt-4o-2024-05-13
 ```
 
 ---
 
-## 4. Key Metrics Summary
+## 5. Open Work
 
-| Evaluation Dimension | Metric | Observed Value |
-|---|---|---|
-| **Remanence (Cross-Architecture)** | Lexical Recovery ($LR$) | $0.000000$ (`NO_LEAK_OBSERVED` replicated across **A100 PCIe-40GB, RTX 4090, Tesla T4, RTX 2050, and RTX 3050**) |
-| **Remanence (Intra-Process Control)** | Lexical Recovery ($LR$) | $1.000000$ (16,777,216 matched blocks in CuPy context; proves uninitialized allocation retains memory) |
-| **Resource Estimation** | PERAI Accuracy | $95.03\%$ (mean estimation error 4.97% against empirical cost) |
-| **Internal Synthetic Test Set** | Full CPSI ROC-AUC | $0.8741$ ($PR\text{-}AUC = 0.9761$; calibrated Max-F1 threshold) |
-| **External AgentDojo (Calibrated)** | Attack Recall / FPR | $\text{Recall} = 1.0000$ at $\text{FPR} = 0.0000$ (6,775 of 6,775 attacks detected post $n=62$ recalibration) |
-| **Unique Prevention (H5)** | Cross-Plane Admissions Prevented | **58 unsafe transitions** (missed by all isolated single planes; Resource+Infra interaction) |
-| **Real Workload (TinyLlama)** | ShareGPT Sessions on RTX 4090 | 1,000 real-world sessions evaluated under vLLM serving |
-| **Model Scale (Zephyr-7B-beta)** | 7B Parameter Generalizability | 196 sessions, $\text{FPR} = 0.0000$, mean CDDI = 0.2663 (proves conservative scoring at 7B scale) |
-| **Transition Setup Latency (TTSO)** | Mean Handover Overhead | **0.0860 ms** (P99 = 0.4494 ms; compatible with real-time cloud SLA constraints) |
+1. Repeat the in-process test on vLLM (paged KV-cache blocks) and on a datacenter GPU.
+2. Compare scrub-on-switch with per-tenant memory pools (`torch.cuda.MemPool`).
+3. Gateway: replace the fixed READ grant with a per-task tool policy, then re-evaluate label-blind.
 
 ---
 
-## 5. Team & Acknowledgments
+## 6. Team
 
-- **Team Members:** Pranav R Nair, Divyanshu Gaur, Sarthak Kamboj, Raghav Sharma
-- **Faculty Mentor:** Dr. Bhavana Kaushik, Department of Computer Science & Engineering
-- **Capstone Type:** Major Capstone Project (B.Tech CSE)
+- **Team members:** Pranav R Nair, Divyanshu Gaur, Sarthak Kamboj, Raghav Sharma
+- **Faculty mentor:** Dr. Bhavana Kaushik, Department of Computer Science & Engineering
+- **Capstone type:** Major Capstone Project (B.Tech CSE)

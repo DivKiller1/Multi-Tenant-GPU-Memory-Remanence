@@ -6,7 +6,7 @@
 
 ## 1. Project Context (brief recap)
 
-Two-semester capstone building a two-layer security defense (GPU memory remanence + MCP agent authorization) for shared AI inference infrastructure on Kubernetes. See `01_Project_Master_Overview.md` for full background.
+Two-semester capstone: a measurement study of GPU memory isolation between AI-inference tenants, plus an agent tool-call gateway. The week-by-week plan in §3–4 is the original plan, kept for the record; §7 records what actually happened. See `01_Project_Master_Overview.md` for full background.
 
 ---
 
@@ -35,10 +35,10 @@ Two-semester capstone building a two-layer security defense (GPU memory remanenc
 
 | Weeks | Focus | Deliverable |
 |---|---|---|
-| 1–3 | Build the GPU-layer mitigation: Kubernetes admission controller (Go) that intercepts pod teardown events, taints the node, triggers a cleanup job that runs `cudaMemset()`, then removes the taint; build the custom scheduler plugin that only places new pods on "clean" nodes | Working admission controller + scheduler plugin |
+| 1–3 | Build the GPU-layer mitigation: Prototype admission controller in Python (`crossplane/k8s_controller.py`, `gateway/admission_gate.py`) evaluating prior-tenant CPSI and triggering verified sanitization [Implemented]; native Go validating webhook and custom scheduler plugin with node taints [Planned for implementation] | Working admission controller prototype |
 | 4–5 | Re-run the Semester 1 exploit script against the now-protected system; confirm the leak is closed; document any edge cases or partial failures | **Core Semester 2 result: proven, working mitigation** |
 | 6–8 | Extend the MCP proxy into a full policy-enforcement gateway: add anomaly detection on abnormal tool-call sequences; re-run the confused-deputy scenario and confirm it is now blocked | Working enforcement gateway |
-| 9–10 | Build the benchmarking harness using Locust; measure latency, time-to-first-token (TTFT), and throughput with mitigations ON vs. OFF | Raw benchmark data |
+| 9–10 | Build the overhead benchmarking harness: Measure Tenant Transition Setup Overhead (TTSO) via Python harness (`evaluation/benchmark_overhead.py`) [Implemented]; synthetic multi-client Locust load testing [Planned for implementation] | Overhead benchmark data |
 | 11–12 | Analyze results; produce security-vs-performance tradeoff charts and tables | Analysis and visualizations |
 | 13–14 | Write the final report / paper draft; prepare the demo | Draft report |
 | 15–16 | Final presentation and demo day | **Semester 2 submission** |
@@ -63,14 +63,39 @@ Two-semester capstone building a two-layer security defense (GPU memory remanenc
 
 ---
 
-## 7. Success Criteria — Status as of October 2026
+## 7. What Actually Happened
 
-The project is considered successful if all of the following are demonstrated:
+| Date (2026) | Milestone | Outcome |
+|---|---|---|
+| Sept 23 | Bare-metal baseline (`experiments/gpu-baseline/`), 3 runs on the team laptop | LR = 0 cross-process |
+| Sept 23–24 | Gateway Phase 2 runs 1–5 (AADV, PERAI, RVS) | 10/10 policy test cases correct |
+| Oct 3 | Pre-registration fixed (`PREREGISTRATION.md`) | — |
+| Oct 4 | T4 pilot (driver 580.178.04), A100 and RTX 4090 spot checks, RTX 2050 local pilot | LR = 0 cross-process everywhere; pilot superseded (`results/pilot_v1/`) |
+| Oct 4 | vLLM real-workload evaluation on RTX 4090 (timing CDDI) | FPR 1.53%; sweep TPR 42.5–77.5% |
+| Oct 5–6 | **Formal T4 matrix** (driver 595.91.07): 510 trials, pre/post scanner validation | 0 cross-process matches in 420 valid trials; 60 timeouts |
+| Oct 6 | Amendment 002 (overlap-aware verdicts); Task 4A allocator study, 180 trials | In-process reuse LR = 1.000 |
+| Oct 6 | CUDA MPS run | Stopped at 5 trials when the instance was terminated |
+| Oct–Nov | **Reframing to Option C** (isolation-boundary study) | Scrubber and CPSI cascade dropped |
+| Nov 26 | Amendment 003: pattern-generator fix (byte-identical, ~25× faster); MPS withdrawn; Task 4B descoped | Rerun of 2 configs pending |
+| Nov 26 | Gateway evaluation audit; label-blind AgentDojo re-run | Earlier headline metrics withdrawn; AUC 0.515 / 0.676 |
 
-- [x] GPU-layer exploit **mechanism** demonstrated: `same_process_reuse` control confirms CUDA does not scrub memory within a CUDA context (LR=1.0 intra-process). Cross-process isolation yielded LR=0.0 on Tesla T4 (pre-registered verdict: `NO_LEAK_OBSERVED`).
-- [x] Mitigation confirmed via simulated control-flow verification: admission gate enforces CPSI ≥ 0.40 → REQUIRE_SANITIZATION, with LR re-measured at 0.0 post-sanitization.
-- [x] Confused-deputy scenario succeeded against undefended proxy (TC-003 through TC-007 in Phase 2 test suite; baseline confirmed).
-- [x] Same scenario blocked by the defended proxy: 10/10 correct decisions (Phase 2 Run 3); AgentDojo Full CPSI recall = 1.0 (6,775 attacks blocked).
-- [x] Quantified overhead reported: Mean TTSO = 0.0860 ms, P99 = 0.4494 ms (`evaluation/benchmark_overhead.py`). Full CPSI ROC-AUC = 0.8741. 58 unique cross-plane preventions confirmed.
+## 8. Status of Success Criteria
 
-All five checkpoints met. Project has achieved its core technical goals.
+- [x] **Cross-process remanence measured** under pre-registered rules on a non-MIG cloud GPU: isolation holds (≤ 3.3% bound, 0/420).
+- [x] **In-process remanence demonstrated:** raw CUDA reuse and PyTorch caching allocator return 100% of the previous tenant's data.
+- [x] **Two timed-out configurations** rerun at n = 30 on a T4 (driver 595.112.07): 0 matches.
+- [x] **In-process LLM serving test (Task 4B):** co-resident code reads the prior tenant's prompt in 30/30 trials.
+- [x] **In-process mitigation** (`TenantIsolation`, scrub-on-switch) built and benchmarked: 0/30 leaks, ~1.4 ms per request, no measurable throughput loss.
+- [x] **Gateway implemented** and its policy rules verified (10/10 test cases).
+- [x] **Gateway evaluated label-blind on real agent traces:** negative result recorded (AgentDojo AUC 0.515).
+- [ ] **Per-task tool policy** for the gateway and re-evaluation. *Future work.*
+- [x] **Gateway overhead measured:** 0.0860 ms mean, 0.4494 ms P99 (single client).
+- ~~Kubernetes scrubbing admission controller~~: *dropped*; no cross-process leak to mitigate on the tested stack.
+- ~~CUDA MPS study~~: *withdrawn* at n = 5.
+
+## 9. Remaining Milestones (in order)
+
+1. Paper draft (`paper/draft.md`) and a dry run of the live demo (`experiments/inprocess_isolation/demo.py`).
+2. Regenerate `REPORT.md` figures with `analyze.py`, including the November reruns (took ~3.5 h of T4 time per instance for the 85% config, not the 1–2 h first estimated).
+3. Extend the in-process test to vLLM and compare per-tenant memory pools.
+4. Final report and presentation built on Docs 01–07 and `THREAT_MODEL.md`.

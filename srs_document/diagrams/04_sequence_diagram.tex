@@ -1,0 +1,112 @@
+% ==============================================================================
+% DIAGRAM 4: SEQUENCE DIAGRAMS (DUAL-FLOW)
+% ==============================================================================
+% Preamble requirements:
+% \usepackage{tikz}
+% \usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc, backgrounds}
+
+\begin{figure}[h!]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tikzpicture}[
+    font=\footnotesize,
+    participant/.style={
+        draw, thick, rectangle, fill=gray!10, minimum width=2.2cm, minimum height=0.8cm, align=center
+    },
+    lifeline/.style={
+        dashed, thick, gray!60
+    },
+    msg/.style={
+        ->, >=Stealth, thick
+    },
+    retmsg/.style={
+        <-, >=Stealth, dashed, thick
+    },
+    selfmsg/.style={
+        ->, >=Stealth, thick
+    },
+    activate/.style={
+        draw, thick, fill=white
+    }
+]
+
+% ==================== SUB-DIAGRAM 4A: POD TRANSITION ====================
+\node[font=\bfseries\normalsize, align=center] (title4A) at (7, 10.5) {4A: Pod Teardown, Verifiable Sanitization, and Tenant B Admission Sequence};
+
+% Participants 4A
+\node[participant] (podA) at (0, 9.6) {Tenant A Pod\\(\texttt{vLLM})};
+\node[participant] (k8s) at (3.5, 9.6) {K8s API\\Server};
+\node[participant] (ctrl) at (7.0, 9.6) {Cross-Plane\\Controller};
+\node[participant] (gate) at (10.5, 9.6) {Admission Gate\\(\texttt{cpsi.py})};
+\node[participant] (gpu) at (14.0, 9.6) {GPU Sanitizer\\(\texttt{cudaMemset})};
+\node[participant] (podB) at (17.5, 9.6) {Tenant B Pod\\(Scheduled)};
+
+% Lifelines 4A
+\draw[lifeline] (podA) -- (0, -0.5);
+\draw[lifeline] (k8s) -- (3.5, -0.5);
+\draw[lifeline] (ctrl) -- (7.0, -0.5);
+\draw[lifeline] (gate) -- (10.5, -0.5);
+\draw[lifeline] (gpu) -- (14.0, -0.5);
+\draw[lifeline] (podB) -- (17.5, -0.5);
+
+% Messages 4A
+\draw[msg] (0, 8.8) -- node[above, font=\scriptsize] {1: Process Exit / SIGKILL} (3.5, 8.8);
+\draw[msg] (3.5, 8.2) -- node[above, font=\scriptsize] {2: Pod Deleted Event} (7.0, 8.2);
+\draw[msg] (7.0, 7.6) -- node[above, font=\scriptsize] {3: GET /session (Telemetry)} (10.5, 7.6);
+\draw[msg] (10.5, 7.0) -- node[above, font=\scriptsize] {4: Compute $CPSI = \max(\text{CDDI, RVS, Budget, LR})$} (10.5, 6.5) -- ++(-0.6, 0) -- ++(0, 0.5) -- (10.5, 7.0);
+\draw[retmsg] (7.0, 5.9) -- node[above, font=\scriptsize] {5: Decision: REQUIRE\_SANITIZATION ($CPSI \ge 0.40$)} (10.5, 5.9);
+
+\draw[msg] (7.0, 5.3) -- node[above, font=\scriptsize] {6: Apply Taint: \texttt{gpu-state=dirty:NoSchedule}} (3.5, 5.3);
+\draw[msg] (7.0, 4.7) -- node[above, font=\scriptsize] {7: Dispatch Sanitization Job} (14.0, 4.7);
+\draw[selfmsg] (14.0, 4.1) -- node[right, font=\scriptsize] {8: \texttt{cudaMemset()} zeroes all VRAM pages} (14.0, 3.5);
+\draw[selfmsg] (14.0, 3.2) -- node[right, font=\scriptsize] {9: Streaming Scanner verifies $LR = 0.000000$} (14.0, 2.6);
+\draw[retmsg] (7.0, 2.1) -- node[above, font=\scriptsize] {10: Sanitization Confirmed (LR=0.0)} (14.0, 2.1);
+
+\draw[msg] (7.0, 1.5) -- node[above, font=\scriptsize] {11: Remove Taint (\texttt{gpu-state=clean})} (3.5, 1.5);
+\draw[msg] (3.5, 0.9) -- node[above, font=\scriptsize] {12: Bind GPU Allocation Token} (17.5, 0.9);
+\draw[retmsg] (3.5, 0.2) -- node[above, font=\scriptsize] {13: Tenant B Pod Bound to GPU-0} (17.5, 0.2);
+
+% Divider
+\draw[thick, double, gray!40] (-0.5, -1.0) -- (18.0, -1.0);
+
+% ==================== SUB-DIAGRAM 4B: TOOL INTERCEPTION ====================
+\node[font=\bfseries\normalsize, align=center] (title4B) at (7, -1.8) {4B: MCP Agent Tool-Call Authorization and Output Quarantine Sequence};
+
+% Participants 4B
+\node[participant] (agent) at (0, -2.7) {Autonomous\\AI Agent};
+\node[participant] (gw) at (4.3, -2.7) {Tool Gateway\\(\texttt{tool\_gateway.py})};
+\node[participant] (pe) at (8.6, -2.7) {PERAI Gate\\(\texttt{perai.py})};
+\node[participant] (mcp) at (13.0, -2.7) {MCP Tool\\Server};
+\node[participant] (rvsmod) at (17.2, -2.7) {RVS Analyzer\\(\texttt{rvs.py})};
+
+% Lifelines 4B
+\draw[lifeline] (agent) -- (0, -11.5);
+\draw[lifeline] (gw) -- (4.3, -11.5);
+\draw[lifeline] (pe) -- (8.6, -11.5);
+\draw[lifeline] (mcp) -- (13.0, -11.5);
+\draw[lifeline] (rvsmod) -- (17.2, -11.5);
+
+% Messages 4B
+\draw[msg] (0, -3.5) -- node[above, font=\scriptsize] {1: POST /evaluate (JSON-RPC Call: tool, params, identity)} (4.3, -3.5);
+\draw[selfmsg] (4.3, -4.1) -- node[right, font=\scriptsize] {2: Calculate 6D $AADV$ Vector \& $CDDI$} (4.3, -4.7);
+\draw[selfmsg] (4.3, -4.9) -- node[right, font=\scriptsize] {3: Check Hard Boundaries ($D_{\text{scope}}, D_{\text{priv}}, D_{\text{ident}} = 0$)} (4.3, -5.5);
+
+\draw[msg] (4.3, -5.9) -- node[above, font=\scriptsize] {4: evaluate\_perai(tool, params, budget)} (8.6, -5.9);
+\draw[selfmsg] (8.6, -6.4) -- node[right, font=\scriptsize] {5: Compute $\hat{C} = \text{Base} + \max(P) \times 0.01$} (8.6, -7.0);
+\draw[retmsg] (4.3, -7.4) -- node[above, font=\scriptsize] {6: PERAI Decision: ALLOW ($\hat{C} \le 200$, Budget OK)} (8.6, -7.4);
+
+\draw[msg] (4.3, -8.0) -- node[above, font=\scriptsize] {7: Forward Tool Call via JSON-RPC} (13.0, -8.0);
+\draw[retmsg] (4.3, -8.6) -- node[above, font=\scriptsize] {8: Raw Output Payload Returned} (13.0, -8.6);
+
+\draw[msg] (4.3, -9.2) -- node[above, font=\scriptsize] {9: evaluate\_rvs(output\_payload)} (17.2, -9.2);
+\draw[selfmsg] (17.2, -9.7) -- node[right, font=\scriptsize] {10: Cosine Similarity ($SR$) + 9 Regex ($SSR$)} (17.2, -10.3);
+\draw[retmsg] (4.3, -10.7) -- node[above, font=\scriptsize] {11: RVS Score = 0.42 $\rightarrow$ Trigger QUARANTINE} (17.2, -10.7);
+
+\draw[retmsg] (0, -11.2) -- node[above, font=\scriptsize] {12: HTTP 200: Payload Suppressed (Decision: QUARANTINE)} (4.3, -11.2);
+
+\end{tikzpicture}
+}
+\caption{System Sequence Diagram: GPU Handover Sanitization Lifecycle and Intercepted Tool Execution}
+\label{fig:sequence_diagrams}
+\par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
+\end{figure}
