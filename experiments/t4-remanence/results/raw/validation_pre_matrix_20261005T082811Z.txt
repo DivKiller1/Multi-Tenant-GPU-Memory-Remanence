@@ -1,0 +1,42 @@
+============================================================
+ GPU VRAM Remanence — Scanner Validation
+ Backend: cupy, Size: 256 MiB
+============================================================
+
+[VALIDATION] Capturing environment manifest...
+  GPU:     Tesla T4
+  Driver:  595.91.07
+  CUDA:    12.4
+  PyTorch: 2.6.0+cu124
+  CuPy:    14.2.0
+
+[VALIDATION] === Positive Control (full pattern, 256 MiB) ===
+  Nonce: b13112240eeb52489de06e9073ab45ae
+  Expected blocks: 4194304
+  Exact matches:   4194304
+  LR:              1.000000
+  Nonzero frac:    0.827759
+  Status: PASS
+
+[VALIDATION] === Positive Control (planted 1%, 256 MiB) ===
+  Nonce: 712219a4866e8e99f8a3aa5950731499
+  Total block slots: 4194304, planting: 41943
+  Planted:    [115, 124, 127, 182, 490, 554, 696, 855, 913, 939]...
+  Recovered:  [115, 124, 127, 182, 490, 554, 696, 855, 913, 939]...
+  All found:  True
+  False pos:  0
+  LR:         0.010000
+  Status: PASS
+
+[VALIDATION] === Negative Control (zeroed buffer, 256 MiB) ===
+  LR:              0.0
+  Exact matches:   0
+  Nonzero frac:    0.0
+  Nonzero bytes:   0
+  Status: PASS
+
+============================================================
+ VALIDATION PASSED
+============================================================
+
+[VALIDATION] Results written to: /home/ubuntu/t4-remanence/results/raw/validation_20261005T082955Z.json

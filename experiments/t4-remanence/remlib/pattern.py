@@ -67,11 +67,43 @@ class PatternBlock:
         assert len(block) == self.block_size, f"Block length {len(block)} != {self.block_size}"
         return block
 
+    def fill_range(self, offset: int, length: int) -> bytes:
+        """
+        Return bytes [offset, offset+length) of the logical pattern stream.
+
+        Byte-identical to ``fill_buffer(offset + length)[offset:]`` but
+        vectorised with numpy and O(length) instead of O(offset + length):
+        only the position counter (bytes 24..31) differs between blocks, so we
+        tile one template block and overwrite that column with an arange.
+        """
+        if length <= 0:
+            return b""
+        import numpy as np
+
+        first = offset // self.block_size
+        last = (offset + length - 1) // self.block_size
+        n_blocks = last - first + 1
+
+        template = np.frombuffer(self.make_block(0), dtype=np.uint8)
+        blocks = np.tile(template, (n_blocks, 1))
+        positions = np.arange(first, first + n_blocks, dtype="<u8")
+        blocks[:, 24:32] = positions.view(np.uint8).reshape(n_blocks, 8)
+
+        start = offset - first * self.block_size
+        return blocks.reshape(-1)[start:start + length].tobytes()
+
     def fill_buffer(self, size_bytes: int) -> bytes:
         """
         Generate `size_bytes` of pattern data, filling with consecutive blocks.
         Last block is truncated if size_bytes is not a multiple of block_size.
+
+        Holds the whole buffer in host RAM; for multi-GiB buffers prefer
+        ``GPUAllocator.write_pattern_stream`` which writes in chunks.
         """
+        return self.fill_range(0, size_bytes)
+
+    def fill_buffer_reference(self, size_bytes: int) -> bytes:
+        """Original pure-Python generator, kept as the equivalence oracle."""
         data = bytearray()
         pos = 0
         while len(data) < size_bytes:

@@ -248,6 +248,53 @@ class GPUAllocator:
         else:
             self._write_torch(data)
 
+    def write_at(self, offset: int, data: bytes) -> None:
+        """Write `data` into the GPU buffer starting at byte `offset` (no sync)."""
+        if self._freed:
+            raise RuntimeError("Allocator already freed.")
+        n = len(data)
+        if offset < 0 or offset + n > self.size_bytes:
+            raise ValueError(
+                f"write [{offset}, {offset + n}) outside allocation of {self.size_bytes}"
+            )
+        if n == 0:
+            return
+        if self.backend == AllocatorBackend.CUPY:
+            import cupy
+            import numpy as np
+            with cupy.cuda.Device(self.device_id):
+                arr = cupy.ndarray(shape=(n,), dtype=cupy.uint8, memptr=self._mem + offset)
+                arr.set(np.frombuffer(data, dtype=np.uint8))
+        else:
+            import torch
+            cpu_t = torch.frombuffer(bytearray(data), dtype=torch.uint8)
+            self._tensor[offset:offset + n].copy_(cpu_t)
+
+    def synchronize(self) -> None:
+        if self.backend == AllocatorBackend.CUPY:
+            import cupy
+            cupy.cuda.Device(self.device_id).synchronize()
+        else:
+            self._torch.cuda.synchronize(self._torch.device(f"cuda:{self.device_id}"))
+
+    def write_pattern_stream(
+        self,
+        pattern_block,
+        stream_offset: int = 0,
+        chunk_bytes: int = 64 * 1024 * 1024,
+    ) -> None:
+        """
+        Fill the whole buffer with bytes [stream_offset, stream_offset+size) of
+        `pattern_block`'s logical pattern stream, generated and copied in
+        `chunk_bytes` pieces so host RAM stays bounded. Synchronizes at the end.
+        """
+        done = 0
+        while done < self.size_bytes:
+            n = min(chunk_bytes, self.size_bytes - done)
+            self.write_at(done, pattern_block.fill_range(stream_offset + done, n))
+            done += n
+        self.synchronize()
+
     def write_pattern(self, pattern_bytes: bytes) -> None:
         """Fill the entire GPU buffer with a repeating pattern (truncated/padded)."""
         repeats = (self.size_bytes + len(pattern_bytes) - 1) // len(pattern_bytes)

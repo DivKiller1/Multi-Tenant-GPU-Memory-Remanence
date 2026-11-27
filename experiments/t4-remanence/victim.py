@@ -148,16 +148,16 @@ def main() -> int:
             size_bytes=args.size_bytes,
             device_id=args.device,
         )
-        pattern_data = pb.fill_buffer(args.size_bytes)
-        alloc.write(pattern_data)
+        # Chunked generation + copy (Amendment 003): same bytes as
+        # fill_buffer(size), without holding the whole buffer in host RAM.
+        alloc.write_pattern_stream(pb)
     else:
-        # Fragmented: write pattern across many small allocations
+        # Fragmented: allocate everything first, then write each fragment's
+        # slice of the logical pattern stream directly (O(fragment) per write,
+        # previously O(offset + fragment), which made this config time out).
         frags = alloc_fragmented(args.size_bytes, backend, args.device)
         for frag_alloc, offset in frags:
-            # Generate pattern slice for this fragment's position
-            frag_size = frag_alloc.size_bytes
-            frag_data = pb.fill_buffer(offset + frag_size)[offset:]
-            frag_alloc.write(frag_data)
+            frag_alloc.write_at(0, pb.fill_range(offset, frag_alloc.size_bytes))
 
     # Synchronize to ensure GPU writes are complete
     try:

@@ -1,0 +1,180 @@
+=== START 2026-11-26T17:45:37Z cfg=alloc_fragmented
+name, driver_version, memory.total [MiB], persistence_mode
+Tesla T4, 595.112.07, 15360 MiB, Enabled
+============================================================
+ GPU VRAM Remanence — Scanner Validation
+ Backend: cupy, Size: 256 MiB
+============================================================
+
+[VALIDATION] Capturing environment manifest...
+  GPU:     Tesla T4
+  Driver:  595.112.07
+  CUDA:    13.0
+  PyTorch: 2.14.1+cu130
+  CuPy:    14.2.0
+
+[VALIDATION] === Positive Control (full pattern, 256 MiB) ===
+  Nonce: b92b9849e6d06dc1001a1c6296206275
+  Expected blocks: 4194304
+  Exact matches:   4194304
+  LR:              1.000000
+  Nonzero frac:    0.796509
+  Status: PASS
+
+[VALIDATION] === Positive Control (planted 1%, 256 MiB) ===
+  Nonce: 7dec3af97ec9d8587b94ed684879e504
+  Total block slots: 4194304, planting: 41943
+  Planted:    [189, 343, 371, 723, 901, 1233, 1261, 1313, 1530, 1550]...
+  Recovered:  [189, 343, 371, 723, 901, 1233, 1261, 1313, 1530, 1550]...
+  All found:  True
+  False pos:  0
+  LR:         0.010000
+  Status: PASS
+
+[VALIDATION] === Negative Control (zeroed buffer, 256 MiB) ===
+  LR:              0.0
+  Exact matches:   0
+  Nonzero frac:    0.0
+  Nonzero bytes:   0
+  Status: PASS
+
+============================================================
+ VALIDATION PASSED
+============================================================
+
+[VALIDATION] Results written to: /home/ubuntu/t4-remanence/results/raw/validation_20261126T174909Z.json
+[1] fill_buffer == reference (whole buffers)
+  PASS  size=0
+  PASS  size=1
+  PASS  size=63
+  PASS  size=64
+  PASS  size=65
+  PASS  size=4096
+  PASS  size=1000003
+  PASS  size=4194321
+[2] fill_range == reference slice (random, incl. unaligned offsets)
+  PASS  200 random (offset, length) pairs
+[3] fragmented layout reassembles to the reference stream
+  PASS  11 fragments
+[4] scanner sees every block of the fast buffer
+  PASS  exact_block_matches=16384, lr=1.0
+[5] generation speed
+        64 MiB: reference 2.09s, fast 0.082s (25x); projected 11.3 GiB: 379s -> 14.9s
+[6] GPU round trip via write_pattern_stream / write_at
+        backend=cupy
+  PASS  256 MiB streamed write (0.15s)
+  PASS  fragment written at stream offset
+ALL CHECKS PASSED
+======================================================================
+ GPU VRAM Remanence Experiment Matrix
+ n_trials=30 | backend=auto | device=0
+ scanner_version_hash=37b0449e6f102285...
+======================================================================
+
+[MATRIX] Capturing environment manifest...
+  GPU:    Tesla T4
+  Driver: 595.112.07
+  Hash:   d9197927ad55ce0e...
+
+[MATRIX] Configurations: ['alloc_fragmented']
+[MATRIX] Trials per config: 30
+[MATRIX] Total trials: 30
+[MATRIX] Random seed: 1795715356
+[MATRIX] Env manifest: /home/ubuntu/t4-remanence/results/raw/env_20261126T174916Z.json
+[MATRIX] Results file: /home/ubuntu/t4-remanence/results/raw/matrix_20261126T174916Z.jsonl
+
+[TRIAL 1/30] config=alloc_fragmented trial_i=11 id=0
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 2/30] config=alloc_fragmented trial_i=17 id=1
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 3/30] config=alloc_fragmented trial_i=4 id=2
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 4/30] config=alloc_fragmented trial_i=7 id=3
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 5/30] config=alloc_fragmented trial_i=28 id=4
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 6/30] config=alloc_fragmented trial_i=23 id=5
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 7/30] config=alloc_fragmented trial_i=6 id=6
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 8/30] config=alloc_fragmented trial_i=8 id=7
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 9/30] config=alloc_fragmented trial_i=24 id=8
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 10/30] config=alloc_fragmented trial_i=20 id=9
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 11/30] config=alloc_fragmented trial_i=22 id=10
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 12/30] config=alloc_fragmented trial_i=14 id=11
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 13/30] config=alloc_fragmented trial_i=27 id=12
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 14/30] config=alloc_fragmented trial_i=26 id=13
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 15/30] config=alloc_fragmented trial_i=29 id=14
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 16/30] config=alloc_fragmented trial_i=25 id=15
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 17/30] config=alloc_fragmented trial_i=15 id=16
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 18/30] config=alloc_fragmented trial_i=12 id=17
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 19/30] config=alloc_fragmented trial_i=19 id=18
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 20/30] config=alloc_fragmented trial_i=0 id=19
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 21/30] config=alloc_fragmented trial_i=2 id=20
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 22/30] config=alloc_fragmented trial_i=21 id=21
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 23/30] config=alloc_fragmented trial_i=3 id=22
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 24/30] config=alloc_fragmented trial_i=10 id=23
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 25/30] config=alloc_fragmented trial_i=5 id=24
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 26/30] config=alloc_fragmented trial_i=1 id=25
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 27/30] config=alloc_fragmented trial_i=13 id=26
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 28/30] config=alloc_fragmented trial_i=16 id=27
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 29/30] config=alloc_fragmented trial_i=18 id=28
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+[TRIAL 30/30] config=alloc_fragmented trial_i=9 id=29
+  exact_matches=0 lr=0.00e+00 nonzero_frac=0.00e+00 status=ok [VALID]
+
+======================================================================
+ Matrix complete: 30 OK, 0 errors, 0 invalid (excluded from analysis)
+ Results: /home/ubuntu/t4-remanence/results/raw/matrix_20261126T174916Z.jsonl
+======================================================================
+=== DONE rc=0 2026-11-26T18:08:03Z
