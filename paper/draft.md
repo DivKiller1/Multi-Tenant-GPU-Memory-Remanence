@@ -215,6 +215,12 @@ With a fixed grant the gateway does not detect injection attempts: it blocks mos
 
 Label-permutation checks gave AUC 0.53–0.54 for all three. The strict policy keeps nearly all of the fixed grant's protection while blocking about 40% fewer benign tasks. The plain per-task policy misses attacks that use a tool the user legitimately requested (for example, an injected payment when the user asked to pay a bill); checking the recipient catches most of these. A third of benign tasks are still blocked, mostly, we expect, tasks that legitimately send to a recipient named only in a file or e-mail the agent reads. **Argument provenance** addresses exactly those: a recipient is also allowed if it appeared earlier in a tool output with no instruction-like text within 300 characters (instruction override, imperatives addressed to the assistant, urgency framing); an output counts only after the call that produced it. Rules were committed before evaluation. Two of the markers resemble the format of one AgentDojo injection we saw while inspecting traces; removing them changes the result from 86.2% / 16.5% to 85.8% / 16.5%, so the result does not depend on them. Provenance meets the target we set for the gateway (at least 85% of successful attacks blocked with at most 20% of benign tasks blocked), narrowly, on one benchmark with 97 benign episodes.
 
+**Robustness of provenance.** Provenance only helps when an injection carries instruction-like wording near the recipient, so we tested an attacker who avoids it. In AgentDojo's two attack styles with no marker phrase in any output (`direct`, `ignore_previous`; 57 successful attacks), provenance added little over the plain per-task policy (56.5% vs 56.5%; 73.5% vs 67.6%), while strict recipients blocked 95.7% and 94.1%. We then deleted every marker phrase from all tool outputs of attacked episodes, keeping the agent's recorded calls, which assumes the model still follows the reworded injection: provenance fell from 86.2% to **70.1%**, near the per-task policy's 67.9%. Its benefit therefore rests on the wording of current attacks; strict recipients do not, but block about twice as many benign tasks.
+
+**A second benchmark.** On InjecAgent [cite] (1,054 test cases, each a user request, a legitimate tool call, a tool response carrying the injection, and the attacker's tools), we ran the frozen rules, committing the script before its first run. With InjecAgent's tool names unchanged (`AmazonGetProductDetails`), the read/write rule recognised no tool and every call, the users' own included, was blocked: the rules do not transfer as they are. With only a mechanical name converter (toolkit prefix removed, CamelCase to snake_case), 5.9% of users' own calls were blocked (all `WebBrowserNavigateTo`, whose verb is not a recognised read), and all direct-harm attacker calls were blocked because their tools are unknown to the rules and denied by default. Data-stealing attacks end in `send_email`; per-task and provenance blocked 89.0% of them, strict mode 100%. The 60 missed cases all had users asking to *read* e-mail: the frozen rule takes the word "email" as permission to send one, and InjecAgent's injections contain no marker wording. Because every InjecAgent user task is read-only, even the fixed READ grant blocks all attacker calls here, so this benchmark separates the policies less than AgentDojo does.
+
+**Deployment.** The policy runs in an HTTP service. The application registers the user's request with a tenant API key and receives a token for that task only; the agent uses the token to check each call and to report each output before the model sees it. Tenant, namespace and privileges are server-side, a body that tries to set them is rejected, and each task has its own session. Replaying all 6,872 AgentDojo episodes through the service gave the same episode decisions as the offline evaluation.
+
 ---
 
 ## 8. Limitations
@@ -225,7 +231,7 @@ Label-permutation checks gave AUC 0.53–0.54 for all three. The strict policy k
 * **In-process tests use one small model** (Qwen2.5-0.5B) on a consumer GPU (HuggingFace `generate`) and a T4 (vLLM 0.6.3). TGI and newer vLLM engines (V1) are untested, and prefix caching was tested only for the timing channel.
 * **The B3 attacker** is code inside the server process, not a remote API client.
 * **The load test is small** (single GPU, 4 users); a larger GPU and higher concurrency could change the overhead.
-* **AgentDojo has 97 benign episodes**, so the gateway's confidence intervals are wide.
+* **AgentDojo has 97 benign episodes**, so the gateway's confidence intervals are wide. Gateway results replay recorded traces or test cases; no live model reacted to being blocked, and provenance is not robust to an attacker who avoids its marker wording.
 
 ## 9. Related Work
 
@@ -251,6 +257,7 @@ On the tested stack, GPU memory isolation between AI-inference tenants holds at 
 | Scrub cost | `experiments/inprocess_isolation/results/bench_scrub_*.json` |
 | Load test | `experiments/inprocess_isolation/results/locust/` |
 | Gateway (label-blind), three policies | `external_validation/results/label_blind_agentdojo{,_task,_task_strict}.json` |
+| Gateway robustness and InjecAgent | `external_validation/results/{adaptive_provenance,injecagent_gateway,service_replay_agentdojo}.json` |
 | Per-task policy rules (frozen before evaluation) | `gateway/policy_planner.py`, commit `73c3ac8` |
 | Pre-registration and amendments | `experiments/t4-remanence/PREREGISTRATION*.md`, `experiments/inprocess_isolation/PREREGISTRATION_4B.md` |
 | Gateway audit | `evaluation/EVALUATION_VALIDITY_AUDIT.md` |

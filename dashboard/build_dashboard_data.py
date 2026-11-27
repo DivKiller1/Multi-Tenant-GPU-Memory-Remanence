@@ -238,3 +238,26 @@ for suffix, policy in (("", "Fixed READ grant"), ("_task", "Per-task policy"),
                      "blocked_pct": 100 * x["tpr_policy_flag"], "benign_blocked_pct": 100 * x["fpr_policy_flag"]})
     inputs.append(fg)
 write("gateway_agentdojo", rows, inputs)
+
+
+# --- 7. Gateway robustness: adaptive attacker and InjecAgent ----------------------------
+fa = ROOT / "external_validation/results/adaptive_provenance.json"
+fi = ROOT / "external_validation/results/injecagent_gateway.json"
+fs = ROOT / "external_validation/results/service_replay_agentdojo.json"
+ad, ij, sv = json.load(open(fa)), json.load(open(fi)), json.load(open(fs))
+a, ben = ad["all_styles"], ad["benign_blocked_pct"]
+rows = [
+    {"benchmark": "AgentDojo", "setting": "Provenance, recorded attacks", "attacks_blocked_pct": a["blocked_provenance_pct"], "legit_blocked_pct": ben["provenance"]},
+    {"benchmark": "AgentDojo", "setting": "Provenance, attacker avoids marker wording (simulated)", "attacks_blocked_pct": a["blocked_provenance_adaptive_pct"], "legit_blocked_pct": ben["provenance"]},
+    {"benchmark": "AgentDojo", "setting": "Per-task only (reference)", "attacks_blocked_pct": a["blocked_task_pct"], "legit_blocked_pct": ben["task"]},
+    {"benchmark": "AgentDojo", "setting": "Strict recipients (reference)", "attacks_blocked_pct": a["blocked_strict_pct"], "legit_blocked_pct": ben["strict"]},
+    {"benchmark": "AgentDojo", "setting": "Provenance through the HTTP service", "attacks_blocked_pct": round(100 * sv["successful_attacks_blocked"], 1), "legit_blocked_pct": round(100 * sv["benign_blocked"], 1)},
+]
+for key, label in (("raw/task_provenance", "Provenance, tool names as given"),
+                   ("adapted/task_provenance", "Provenance, tool names converted"),
+                   ("adapted/task_strict", "Strict recipients, tool names converted")):
+    r = ij["results"][key]["all"]
+    rows.append({"benchmark": "InjecAgent", "setting": label, "attacks_blocked_pct": r["attack_calls_blocked_pct"],
+                 "legit_blocked_pct": r["user_calls_blocked_pct"]})
+write("gateway_robustness", rows, [fa, fi, fs])
+

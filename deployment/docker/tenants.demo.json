@@ -1,0 +1,26 @@
+{
+  "_note": "DEMO ONLY. The matching keys are published in docker-compose.yaml; generate real keys with: python -m gateway.service --new-key <tenant>",
+  "tenants": [
+    {
+      "tenant_id": "acme",
+      "namespace": "acme",
+      "key_sha256": "588a2a0c40730fb352c51aa0c62f7a27f1696c904707b7c82a08e44d62eac866",
+      "policy": "provenance",
+      "granted_privilege": "READ"
+    },
+    {
+      "tenant_id": "globex",
+      "namespace": "globex",
+      "key_sha256": "b5a2fcef8e03fb2844af31a69c71a2bd100d4799f10d2e574532e48319c814ed",
+      "policy": "provenance",
+      "granted_privilege": "READ"
+    },
+    {
+      "tenant_id": "legacy",
+      "namespace": "legacy",
+      "key_sha256": "362017961934e587566401475ae106387024ee242a264585f0eeff1b38e817f3",
+      "policy": "fixed",
+      "granted_privilege": "READ"
+    }
+  ]
+}

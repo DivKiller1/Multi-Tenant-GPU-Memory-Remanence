@@ -7,3 +7,11 @@
   InjecAgent recall 1.0 must not be cited.
 
 See `evaluation/EVALUATION_VALIDITY_AUDIT.md`.
+
+* `service_replay_agentdojo.json`: the same AgentDojo traces replayed through the HTTP service
+  (`gateway/service.py`); decisions identical to the offline evaluation in every episode.
+* `adaptive_provenance.json`: provenance by attack style, and against a simulated attacker who avoids
+  its marker wording.
+* `injecagent_gateway.json`: InjecAgent (rules unchanged; raw and converted tool names), from
+  `run_injecagent.py`. The older `normalized/injecagent_normalized.jsonl` is unusable (its adapter read the
+  wrong field names, so every request and attack is empty) and must not be used.

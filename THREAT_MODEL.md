@@ -36,7 +36,7 @@ Tested stack for B1–B3: NVIDIA Tesla T4 (AWS g4dn.xlarge), driver **595.91.07*
 
 **Gateway stance:** the gateway enforces identity, scope and privilege per call (AADV), a cost budget (PERAI), and an output scan (RVS).
 
-**Measured effectiveness (label-blind, AgentDojo gpt-4o traces):** the gateway cannot detect whether an injection is present (ROC-AUC 0.515). It blocks 91% of *successful* attacks because they need a write-type tool call, but it also blocks 56% of benign tasks. RVS and PERAI never fired. In practice this is a read-only allowlist. That fixed grant is not a usable defense. Per-task tool policies with argument provenance block 86.2% of successful attacks at 16.5% of benign tasks on the same traces. Earlier numbers from evaluations that leaked labels are withdrawn; see `evaluation/EVALUATION_VALIDITY_AUDIT.md`.
+**Measured effectiveness (label-blind, AgentDojo gpt-4o traces):** the gateway cannot detect whether an injection is present (ROC-AUC 0.515). It blocks 91% of *successful* attacks because they need a write-type tool call, but it also blocks 56% of benign tasks. RVS and PERAI never fired. In practice this is a read-only allowlist. That fixed grant is not a usable defense. Per-task tool policies with argument provenance block 86.2% of successful attacks at 16.5% of benign tasks on the same traces. Provenance relies on injections containing instruction-like wording: a simulated attacker who avoids that wording brings it down to 70.1%, close to the plain per-task policy (67.9%). Earlier numbers from evaluations that leaked labels are withdrawn; see `evaluation/EVALUATION_VALIDITY_AUDIT.md`.
 
 ## 4. Limitations
 
@@ -47,6 +47,7 @@ Tested stack for B1–B3: NVIDIA Tesla T4 (AWS g4dn.xlarge), driver **595.91.07*
 * **Pattern-based detection.** The scanner looks for a known 64-byte pattern. It cannot detect transformed or partially overwritten data, and it does not try to reconstruct real prompts or weights.
 * **Task 4A scope.** Task 4A tests the PyTorch caching allocator directly, not a serving engine.
 * **Gateway evaluation.** The synthetic 1,500-case set is a conformance test only. AgentDojo has 97 benign episodes (wide confidence intervals) and no tenant concept, so scope/identity checks are untested there.
+* **Gateway service.** Identity and privileges are server-side and sessions are per task (`gateway/service.py`), but sessions live in memory (lost on restart) and the agent is trusted to report tool outputs before showing them to the model.
 * **Security boundary.** The host, driver, orchestrator and gateway are assumed uncompromised. Hypervisor or root compromise is out of scope.
 
 ## 5. Non-Goals
