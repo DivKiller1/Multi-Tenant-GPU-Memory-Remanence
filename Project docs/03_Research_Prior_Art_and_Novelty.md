@@ -6,7 +6,7 @@
 
 ## 1. Project Context (brief recap)
 
-This project defends shared ("multi-tenant") AI inference infrastructure at two layers: GPU hardware memory and AI-agent tool-call authorization. See `01_Project_Master_Overview.md` for full background.
+This project measures where GPU memory isolation between AI-inference tenants holds and where it breaks (primary contribution), and evaluates a gateway for AI-agent tool calls (secondary). See `01_Project_Master_Overview.md` for full background.
 
 ---
 
@@ -16,26 +16,26 @@ This project defends shared ("multi-tenant") AI inference infrastructure at two 
 
 NVIDIA's own CUDA documentation confirms that `cudaMalloc()` does not clear/zero memory upon allocation. This is a long-documented, intentional performance tradeoff, not a secret or a bug.
 
-Our pre-registered experiments (`experiments/t4-remanence/COMPREHENSIVE_EXPERIMENT_RESULTS.md`) on AWS Tesla T4 (Driver 580.178.04) and local GPUs validated this nuanced reality:
-1. **Intra-Process Memory Preservation:** Within the same CUDA context (`same_process_reuse`), allocating, freeing via `cuMemFree`, and reallocating memory retains **100% of previous data ($LR = 1.000000$)**. The CUDA runtime does not scrub memory between intra-process allocations.
-2. **Cross-Process Driver Sanitization:** In contrast, across OS process boundaries (clean exit, `SIGKILL`, or concurrent execution), the patched NVIDIA driver kernel module zeroes physical pages before reallocating them ($LR = 0.000000$, `NO_LEAK_OBSERVED`).
-3. **Implication:** VRAM remanence is **hardware- and driver-conditional**. Because heterogeneous multi-tenant cloud environments cannot guarantee driver patch compliance across all nodes, software-level admission verification remains essential.
+"Not zeroed on allocation" does not by itself mean "readable by another tenant". Our pre-registered study (`experiments/t4-remanence/REPORT.md`; Tesla T4, driver 595.91.07) separates the two:
+1. **Across processes the boundary holds.** 0 exact pattern matches in 420 valid trials (clean exit, SIGKILL, context leak, delays, sizes, two back-ends, concurrent victim). Over the 90 guaranteed-overlap trials the leak probability is ≤ 3.3% (95%). The driver returns zeroed pages to a new process.
+2. **Inside a process the boundary does not exist.** Raw CUDA reuse (`same_process_reuse`) and PyTorch's caching allocator both return the previous owner's data intact (LR = 1.000; 150/150 two-tenant reuse trials).
+3. **Implication:** the meaningful perimeter is the process. Multi-tenant inference servers that serve many users from one process (vLLM, TGI, Triton and similar) are inside it. Whether their KV-cache management exposes stale data to another user is open and untested here.
 
 ### 2.2 CVE-2025-23266 — "NVIDIAScape"
 - **What it is:** A critical container-escape vulnerability in the NVIDIA Container Toolkit.
 - **Severity:** CVSS 9.0 out of 10.
-- **Discovered by:** Wiz Research.
-- **Why it matters here:** It demonstrates, in a real, disclosed vulnerability, that the isolation boundary between containers/tenants sharing a GPU can be broken — requiring no credentials, no kernel bugs, and exploitable with roughly three lines of code in a crafted container image. This directly supports the premise that GPU-shared infrastructure's trust boundaries are not as solid as commonly assumed.
+- **Discovered by:** Wiz Research (Public disclosure July 17, 2025).
+- **Why it matters here:** It shows that the container boundary on GPU hosts can be broken (no credentials, roughly three lines in a crafted image). It is a container-runtime escape, **not** a GPU-memory leak; we cite it as context on GPU-host trust boundaries, not as evidence for remanence. An attacker who escapes to the host is outside our threat model (see `THREAT_MODEL.md`).
 
 ### 2.3 LeftoverLocals — CVE-2023-4969 (important distinction)
 - **What it is:** A vulnerability allowing a process to read data left behind by a previous process in a GPU's fast on-chip "local memory."
-- **Discovered by:** Trail of Bits, with a proof-of-concept (`PoCLLMAttack`) demonstrating eavesdropping on another user's interactive LLM session.
+- **Discovered by:** Trail of Bits (Tyler Sorensen and Heidy Khlaaf), with a proof-of-concept (`PoCLLMAttack`) demonstrating eavesdropping on another user's interactive LLM session.
 - **Critical caveat — read carefully:** This vulnerability affects GPUs from **Apple, AMD, Qualcomm, and Imagination**. **NVIDIA and Intel have confirmed their products are NOT affected** by this specific vulnerability.
-- **How this project cites it:** As **related conceptual background** — it establishes that the general concept of "GPU memory-leak-between-processes" is a real, demonstrated attack class in the industry — but it is explicitly **not** the mechanism this project reproduces, since our target hardware (NVIDIA T4) is confirmed unaffected by LeftoverLocals specifically. The mechanism this project targets instead is the separate, NVIDIA-relevant `cudaMalloc()` non-zeroing behavior described above.
+- **How this project cites it:** As background showing that cross-process GPU memory leakage is a real attack class on some vendors' hardware. Our target hardware (NVIDIA T4) is confirmed unaffected by LeftoverLocals specifically. We tested the related question for device memory (global VRAM) on NVIDIA, and found no cross-process leak on the tested stack.
 
 ### 2.4 NVIDIA Multi-Instance GPU (MIG) — the existing hardware fix, and its limits
 - **What it is:** NVIDIA's hardware-level GPU partitioning feature, available on Ampere-architecture-and-newer datacenter GPUs. It divides one physical GPU into up to **seven fully isolated instances**, each with its own dedicated memory, cache, and compute cores — providing a true hardware-enforced isolation boundary.
-- **The limitation this project exploits as its "gap":** MIG is only available on expensive datacenter-class GPUs (A100, H100, H200-class hardware). It is **not available** on cheaper, widely-deployed GPUs such as the NVIDIA T4, A10G, or L4 — the hardware most budget-conscious real-world deployments (including this project's own AWS testbed) actually use.
+- **Relevance:** MIG is only available on datacenter-class GPUs (A100, H100, H200-class). It is **not available** on the T4, A10G or L4, which budget deployments (and our testbed) use. Those deployments share GPUs by time-slicing or by serving tenants from one process, which are the two boundaries we measured. MIG would not help the in-process case either, since all tenants of one server process sit in the same MIG instance.
 
 ### 2.5 "Behind Bars" (USENIX Security 2026) — even MIG isn't fully airtight
 - **What it found:** Despite MIG's hardware partitioning design, cross-instance L2 cache interference can still occur via memory barriers, meaning memory barriers generated in one MIG instance can have side effects that propagate across instances.
@@ -43,13 +43,13 @@ Our pre-registered experiments (`experiments/t4-remanence/COMPREHENSIVE_EXPERIME
 
 ### 2.6 Other related 2026 academic work (cited as context, not directly reproduced)
 - **"GHost in the Shell" (IEEE S&P 2026):** A GPU-to-host memory attack, with a proposed mitigation using a zeroized tracking table that initializes new memory regions with zeroized entries and validates access against a whitelist. Targets host-GPU shared memory specifically, which is a different mechanism from the tenant-to-tenant VRAM remanence this project targets.
-- **"CloakLM" (2026):** Targets hardware without confidential-computing support — fragments and permutes the physical layout of model weights in GPU memory so that raw memory captures yield structurally incoherent data. This is the closest prior work in spirit (defending non-confidential-computing hardware), though it uses a different technique (layout obfuscation vs. this project's memory-zeroing approach).
+- **"CloakLM" (2026):** Targets hardware without confidential-computing support. It fragments and permutes the physical layout of model weights in GPU memory so that raw memory captures yield incoherent data. It is related in spirit (protecting data in GPU memory on commodity hardware), but it is a defense, while our work is a measurement of where protection is needed.
 - **GPUHammer / GPUBreach:** Rowhammer-class attacks on GPU memory (inducing bit-flips via repeated memory access) — a different attack vector (data corruption, not data leakage) from what this project targets, included for completeness in the literature review.
 - **GPU.zip:** A side-channel attack exploiting graphical data compression to leak visual data from other processes — another related-but-distinct attack class.
 
 ### 2.7 Confidential Computing (an alternative, heavier-weight solution)
 - **What it is:** Running model-serving containers inside a hardware-based Trusted Execution Environment (TEE) — e.g., Confidential Containers (CoCo) — so that both the model and data-in-use are encrypted and protected even from a compromised host OS or hypervisor.
-- **Why this project doesn't pursue this as its main approach:** Like MIG, this requires specific hardware/platform support not universally available, and represents a heavier-weight, more complex solution than the lightweight, orchestration-layer software fix this project targets for budget deployments.
+- **Why this project doesn't pursue it:** Like MIG, it needs specific hardware/platform support. It also isolates the serving process from the host, not one tenant's requests from another's inside that process.
 
 ---
 
@@ -80,31 +80,34 @@ Several named, published frameworks already address runtime enforcement for AI a
 - **Aegis** — mediates model outputs through a trusted decision layer.
 - **TrustAgent, CAAF, RAIL Guard** — various approaches to runtime constraint enforcement, some explicitly extending Constitutional-AI-style critique/revise patterns to inference time rather than training time.
 
-**Important honest framing:** Because this space already has multiple named, mature frameworks, this project's MCP proxy is explicitly positioned as its **secondary contribution (~30% of effort)**, built using established architectural patterns (interception proxy + RBAC + anomaly detection) rather than claimed as a novel research contribution in its own right. It exists to provide a complete two-layer defense story alongside the genuinely novel GPU-layer work.
+**Framing:** Because this space already has several mature frameworks, the project's gateway is its **secondary contribution**, built from established patterns (interception proxy, RBAC, anomaly scores) and not claimed as novel. Its value to the project is an honest, label-blind evaluation that shows the limits of fixed privilege rules.
+
+### 3.6 Agent-security benchmarks used
+- **AgentDojo** (ETH Zürich SPY Lab): suites of realistic agent tasks (banking, Slack, travel, workspace) with injected tool outputs. Each run records whether the injection goal was achieved (`security`). We use its published gpt-4o traces at commit `089ed468`.
+- **InjecAgent:** injection test cases for tool-using agents. It contains attack cases only, so a detector's false-positive rate and ROC-AUC cannot be measured on it alone. Earlier results on it are withdrawn (see `evaluation/EVALUATION_VALIDITY_AUDIT.md`).
 
 ---
 
-## 4. The Precise Novelty Argument
+## 4. The Precise Contribution
 
-**What is explicitly NOT being claimed as novel:**
-- The existence of GPU memory remanence as a general concept (documented by NVIDIA, demonstrated by LeftoverLocals on other vendors' hardware).
-- The existence of MCP authentication gaps (documented by OWASP, multiple CVEs, and server scans).
-- The general architectural pattern of an agent-authorization gateway (multiple existing named frameworks like NeMo Guardrails, MI9, AgentSpec).
-- Universal absence or universal presence of physical GPU remanence across all accelerators and drivers.
+**Not claimed as novel:**
+- That `cudaMalloc()` does not zero memory (documented by NVIDIA), or that cross-process GPU leaks exist on some hardware (LeftoverLocals).
+- MCP authentication gaps (OWASP, CVEs, server scans).
+- The architecture of an agent-authorization gateway (NeMo Guardrails, MI9, AgentSpec and others).
+- Any universal statement about remanence across all GPUs, drivers or vendors.
 
-**What IS being claimed as this project's specific, defensible contribution:**
+**Claimed:**
 
-1. **A pre-registered empirical investigation of cross-tenant VRAM remanence on cloud (Tesla T4) and local GPUs.** We demonstrate that while intra-process CUDA allocations preserve 100% of remnant data ($LR=1.0$), modern patched NVIDIA drivers enforce cross-process physical page-zeroing ($LR=0.0$, `NO_LEAK_OBSERVED`). This proves that physical remanence is **hardware- and driver-conditional**, establishing rigorous empirical evidence in a time-sliced Kubernetes cloud environment.
+1. **A pre-registered measurement of the GPU memory isolation boundary for multi-tenant inference on commodity, non-MIG hardware.** On a Tesla T4 (driver 595.91.07) we bound cross-process leakage at ≤ 3.3% (0 of 90 guaranteed-overlap trials; 0 of 420 overall) with controls and amendments recorded. We show by contrast that a framework allocator inside one process returns 100% of one tenant's freed data to the next (150/150). The contribution is locating the boundary (process, not pod or GPU) together with the statistical treatment of probe overlap (fixed-size probes are weak evidence; only full-VRAM probes bound the rate).
 
-2. **The Cross-Plane Security Control (CPSI) at the tenant-transition boundary.** The explicit coupling of semantic agent authorization divergence (CDDI), pre-execution resource bounds (PERAI), and output data scanning (RVS) with infrastructure-level GPU admission gating ($CPSI = \max(CDDI, RVS, PERAI_{budget}, LR_{hardware})$). In paired-counterfactual testing, this cross-plane coupling uniquely prevented **58 unsafe tenant transitions** that were missed by every isolated single-plane configuration.
+2. **Redirecting the mitigation target.** The project's own original premise (scrub VRAM on pod exit) is a mitigation without a measurable threat on the tested stack. The measurable exposure is inside shared serving processes, where allocator caches must be tenant-scoped or scrubbed. We identify this target; building and benchmarking the mitigation is future work.
 
-3. **A quantified security-versus-performance tradeoff and threshold-transfer audit.** Rigorously measuring the latency overhead (mean Tenant Transition Setup Overhead TTSO = 0.0860 ms) and demonstrating that while continuous ranking discrimination generalizes across benchmarks (AgentDojo ROC-AUC = 1.0000), static operational thresholds suffer transfer brittleness (1.0000 FPR on benign external cases), providing vital guidance for real-world deployments.
+3. **An audited, label-blind evaluation of a policy-based agent gateway.** We document how earlier evaluations leaked labels (synthetic attacks built from the detector's own rules; a privilege field set from the label) and report the corrected AgentDojo result: no detection of injection presence (ROC-AUC 0.515); 91% of successful attacks blocked at a 56% benign block rate. This is a negative result that argues for per-task tool policies over fixed grants.
 
 ---
 
-## 5. Likely Publication Pathways (honest assessment)
+## 5. Publication Pathways (honest assessment)
 
-- **Achieved:** Major capstone report, comprehensive experiment replication package, and paper draft (`PAPER_RESULTS_SECTION.md`, `THREAT_MODEL.md`).
-- **Target Submission (arXiv preprint & conference workshop):** An arXiv preprint followed by submission to a security/systems workshop or symposium (e.g., IEEE S&P / USENIX Security student/workshop tracks, or regional systems/cloud conferences like COMSNETS).
-- **Framing for review:** Reviewers respond well to honest, pre-registered empirical findings (`NO_LEAK_OBSERVED` under tested driver, coupled with 58 unique cross-plane preventions at the admission boundary) rather than overstated "universal" claims. The paper is fully audited against `PAPER_CLAIM_AUDIT_FINAL.md`.
-
+- **Achieved:** capstone report, replication package (raw logs, pre-registration and amendments, analysis and test scripts).
+- **Realistic target:** an arXiv preprint and a workshop or student-track submission. The strongest framing is a short measurement paper on the process boundary. It is stronger if Task 4B is completed (the in-process result alone shows stale data is *present*, not that it is *exposed* through a serving API).
+- **What reviewers will ask:** single formal platform (T4), two configurations pending rerun, no serving-engine test, and a gateway whose evaluation is now a negative result. These are stated up front in `THREAT_MODEL.md` §4.

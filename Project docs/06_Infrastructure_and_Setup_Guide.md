@@ -6,7 +6,7 @@
 
 ## 1. Project Context (brief recap)
 
-This project requires a real Kubernetes cluster with multi-tenant GPU sharing to reproduce and then fix a GPU memory remanence vulnerability, plus a basic agent/tool-call setup for the MCP layer. See `01_Project_Master_Overview.md` for full background.
+This project needed a non-MIG cloud GPU to measure cross-tenant GPU memory remanence, plus a basic agent/tool-call setup for the gateway. §2–6 are the original setup plan (the Kubernetes layer was planned but not needed for the reported results); §7 is what was actually run. See `01_Project_Master_Overview.md` for full background.
 
 ---
 
@@ -67,26 +67,41 @@ This project requires a real Kubernetes cluster with multi-tenant GPU sharing to
 
 ---
 
-## 7. Actual Deployed Infrastructure & Execution Manifest (October 2026)
+## 7. Actual Infrastructure & Execution Manifest
 
-The experimental infrastructure was successfully provisioned, executed, and archived according to the planned configuration:
+All results run directly on the EC2 host (no Kubernetes). Values come from the environment manifests in `experiments/t4-remanence/results/`.
 
-### 7.1 AWS Cloud Testbed (`g4dn.xlarge`)
-- **Instance ID:** `i-0cdaafa7d0b9f5a2a`
-- **Region:** `ap-south-1` (selected for low network latency and spot/on-demand availability)
-- **GPU:** 1x NVIDIA Tesla T4 (15,360 MiB VRAM; UUID `GPU-b4ff0381-19b8-842e-dd47-ed8ff682b0ff`)
-- **OS / Kernel:** Ubuntu 22.04 LTS, Linux `6.8.0-1066-aws` x86_64
-- **NVIDIA Driver:** `580.178.04` (Datacenter Server driver)
-- **CUDA Versions:** Driver 13.0, Runtime 12.4
-- **Environment Manifest Hash:** `03f1f919e31a56a5d396e2578497844ab93193a64eabf75242a0d77caf283d4f`
-- **Current Operational Status:** `stopped` (verified; compute charges halted, only EBS storage persists)
+### 7.1 Formal experiment: Tesla T4, 2026-10-05/06
+- **Instance:** AWS EC2 `g4dn.xlarge`, region `ap-south-1`
+- **GPU:** 1 × NVIDIA Tesla T4, 15,360 MiB (≈ 13.3 GiB free at probe time)
+- **OS / kernel:** Ubuntu 22.04 LTS, Linux `6.8.0-1066-aws`
+- **NVIDIA driver:** **`595.91.07`**; CUDA runtime 12.4
+- **Manifest:** `results/raw/env_20261005T083343Z.json`, hash `13bd80bb771e4758…`
+- **Runs:** cross-process matrix (510 trials), Task 4A allocator study (180), MPS attempt (5)
+- **Status:** instance **terminated** after the runs; no running instances.
 
-### 7.2 Secondary Local Pilot Platforms
-- **Local Formal Pilot GPU:** NVIDIA GeForce RTX 2050 Laptop GPU (4,096 MiB VRAM, Driver `555.97`, Windows 11 WDDM, CUDA 12.4, Manifest `f69aa6855094...`)
-- **Preliminary Bare-Metal Platform:** NVIDIA GeForce RTX 3050 Laptop GPU (4,096 MiB VRAM, initial 3-trial baseline validation)
+### 7.2 Pilot: Tesla T4, 2026-10-04 (superseded)
+- Same instance type and kernel; NVIDIA driver **`580.178.04`**
+- Manifests: `results/pilot_v1/env_20261004T19*.json` (e.g. hash `03f1f919e31a…`)
+- Superseded by the formal run; kept for transparency (`results/pilot_v1/README.md`).
 
-### 7.3 Container and Cluster Artifacts
-- **Docker Images:** Defined in `deployment/docker/Dockerfile.gateway` and `deployment/docker/Dockerfile.agent`
-- **Kubernetes Manifests:** Defined in `deployment/kubernetes/` and `experiments/t4-remanence/k8s/`
-- **Cross-Plane Controller:** Verified via local kind/k3s and cloud testbed (`crossplane/k8s_controller.py`)
+### 7.3 Local and spot-check GPUs
+| GPU | Driver | Use |
+|---|---|---|
+| NVIDIA GeForce RTX 2050 Laptop (4,096 MiB, Windows 11 WDDM) | 555.97 at pilot (Oct 2026); **621.24** as of 2026-11-26 | Local pilot (`results/pilot_v1/env_20261004T122220Z.json`); Amendment 003 equivalence test and smoke run |
+| "RTX 3050 Laptop" (as recorded in `PROGRESS_TRACKER.md`, 3 runs, 2026-09-23) | — | Early baseline. The team's laptop reports as an RTX 2050; this label is unverified |
+| NVIDIA A100 PCIe-40GB | 595.71.05 | 2 spot-check runs, LR = 0 |
+| NVIDIA GeForce RTX 4090 (vast.ai) | not recorded | 1 spot-check run, LR = 0; vLLM real-workload evaluation |
 
+### 7.4 Rerunning on a new T4
+```bash
+cd experiments/t4-remanence && python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt && export PYTHONIOENCODING=utf-8
+python3 validate_scanner.py && python3 test_pattern_fastpath.py
+python3 run_matrix.py --n-trials 30 --configs size_85pct_vram,alloc_fragmented
+```
+Record the installed driver. If it is not `595.91.07`, report the new trials as a separate environment.
+
+### 7.5 Container and cluster artefacts
+- Docker: `deployment/docker/` (gateway and agent images).
+- Kubernetes: `deployment/kubernetes/`, `experiments/t4-remanence/k8s/` (time-slicing device plugin, victim/probe pods). Written; **not used** for any reported result.

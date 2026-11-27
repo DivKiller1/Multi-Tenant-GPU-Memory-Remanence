@@ -1,0 +1,138 @@
+% ==============================================================================
+% DIAGRAM 8: DEPLOYMENT DIAGRAM
+% ==============================================================================
+% Preamble requirements:
+% \usepackage{tikz}
+% \usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc, backgrounds}
+
+\begin{figure}[h!]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tikzpicture}[
+    font=\footnotesize,
+    nodebox/.style={
+        draw, thick, rectangle, fill=gray!5, inner sep=10pt, align=left
+    },
+    podbox/.style={
+        draw, thick, rounded corners=4pt, fill=white, inner sep=6pt, align=left
+    },
+    compbox/.style={
+        draw, thick, fill=gray!15, inner sep=4pt, align=center, font=\scriptsize\bfseries
+    },
+    hwbox/.style={
+        draw, thick, fill=black!80, text=white, inner sep=6pt, align=center, font=\small\bfseries
+    },
+    deparrow/.style={
+        ->, >=Stealth, thick
+    }
+]
+
+% Top Title
+\node[font=\bfseries\normalsize, align=center] (deptitle) at (7, 10.8) {AWS Cloud Deployment Topology (\texttt{g4dn.xlarge} / k3s)};
+
+% External Clients
+\node[podbox] (adminclient) at (0, 9.2) {
+    \textbf{Admin / Auditor Station}\\
+    \hline
+    \texttt{kubectl} v1.28+ / SSH Client\\
+    Overhead Benchmark Harness
+};
+
+\node[podbox] (agentclient) at (14, 9.2) {
+    \textbf{Agent Client Workspace}\\
+    \hline
+    LangGraph / CrewAI Agent Engine\\
+    JSON-RPC / REST Client
+};
+
+% Main AWS EC2 Node
+\node[nodebox, minimum width=17.5cm, minimum height=11.5cm] (ec2node) at (7, 3.2) {};
+\node[above right, font=\normalsize\bfseries] at (ec2node.north west) {
+    Node: AWS EC2 \texttt{g4dn.xlarge} [Instance: \texttt{i-0cdaafa7d0b9f5a2a}, Region: \texttt{ap-south-1}]\\
+    \textit{OS: Ubuntu 22.04 LTS (Kernel 6.8.0-1066-aws), Containerd 1.7, NVIDIA Driver 580.178.04}
+};
+
+% Kubernetes Orchestration Boundary
+\node[draw, dashed, thick, fill=white, minimum width=16.5cm, minimum height=7.2cm] (k8scluster) at (7, 4.4) {};
+\node[above right, font=\small\bfseries] at (k8scluster.north west) {
+    Kubernetes Orchestrator (\texttt{k3s} Lightweight Cluster)
+};
+
+% Namespace: kube-system
+\node[draw, thick, fill=gray!5, rounded corners, minimum width=4.8cm, minimum height=5.5cm] (ns_sys) at (2.0, 3.8) {};
+\node[below, font=\scriptsize\bfseries] at (ns_sys.north) {Namespace: \texttt{kube-system}};
+
+\node[podbox, minimum width=4.2cm] (daemonset) at (2.0, 4.5) {
+    \textbf{Pod: NVIDIA Device Plugin}\\
+    \textit{DaemonSet (\texttt{k8s/})}\\
+    ConfigMap: Time-Slicing\\
+    (4 Virtual GPU Replicas)
+};
+
+\node[podbox, minimum width=4.2cm] (controllerpod) at (2.0, 2.3) {
+    \textbf{Pod: Cross-Plane Controller}\\
+    \textit{(\texttt{crossplane/k8s\_controller.py})}\\
+    Watches \texttt{CoreV1Api} Pods\\
+    Enforces GPU Token Binding
+};
+
+% Namespace: gateway-system
+\node[draw, thick, fill=gray!5, rounded corners, minimum width=5.2cm, minimum height=5.5cm] (ns_gw) at (7.5, 3.8) {};
+\node[below, font=\scriptsize\bfseries] at (ns_gw.north) {Namespace: \texttt{gateway-system}};
+
+\node[podbox, minimum width=4.6cm] (gatewaypod) at (7.5, 3.6) {
+    \textbf{Pod: Semantic Gateway (Port 8000)}\\
+    \textit{FastAPI / Uvicorn Container}\\
+    \hline
+    - \texttt{tool\_gateway.py} (AADV / CDDI)\\
+    - \texttt{perai.py} (Pre-Execution Quota)\\
+    - \texttt{rvs.py} (Residual Quarantine)\\
+    - \texttt{cpsi.py} (Risk Synthesis Engine)\\
+    - \texttt{admission\_gate.py} (Handover Gate)\\
+    \hline
+    \textit{Volume: /app/data/session\_state.json}
+};
+
+% Namespace: tenant-workloads
+\node[draw, thick, fill=gray!5, rounded corners, minimum width=4.8cm, minimum height=5.5cm] (ns_tenants) at (13.0, 3.8) {};
+\node[below, font=\scriptsize\bfseries] at (ns_tenants.north) {Namespace: \texttt{tenant-workloads}};
+
+\node[podbox, minimum width=4.2cm] (podA) at (13.0, 5.0) {
+    \textbf{Pod: Tenant A Workload}\\
+    \textit{Docker: \texttt{agent:latest}}\\
+    Limits: \texttt{nvidia.com/gpu: 1}
+};
+
+\node[podbox, minimum width=4.2cm] (podB) at (13.0, 3.5) {
+    \textbf{Pod: Tenant B Workload}\\
+    \textit{vLLM Serving Qwen2.5-3B}\\
+    Limits: \texttt{nvidia.com/gpu: 1}
+};
+
+\node[podbox, minimum width=4.2cm] (mcppod) at (13.0, 2.0) {
+    \textbf{Pod: MCP Tool Server}\\
+    \textit{Mock DB / REST Endpoints}
+};
+
+% Physical Hardware Box (Bottom)
+\node[hwbox, minimum width=16.5cm, minimum height=1.6cm] (hwgpu) at (7, -1.2) {
+    PHYSICAL HARDWARE ACCELERATOR: 1x NVIDIA Tesla T4 GPU (15,360 MiB VRAM)\\
+    PCIe Gen3 x16 | Turing Architecture (SM 7.5) | Driver: 580.178.04 | CUDA Runtime: 12.4\\
+    Allocation Mode: Time-Slicing (Non-MIG) | Device Node: \texttt{/dev/nvidia0}, \texttt{/dev/nvidiactl}, \texttt{/dev/nvidia-uvm}
+};
+
+% Communication Links
+\draw[deparrow] (adminclient) -- node[left, font=\scriptsize] {HTTPS / 6443} (controllerpod.north);
+\draw[deparrow] (agentclient) -- node[right, font=\scriptsize] {HTTP / 8000} (gatewaypod.north);
+\draw[deparrow] (controllerpod) -- node[above, font=\scriptsize] {HTTP /session} (gatewaypod);
+\draw[deparrow] (gatewaypod) -- node[above, font=\scriptsize] {Forward Call} (mcppod);
+\draw[deparrow] (podA) -- node[right, font=\scriptsize] {UVM Direct} (13.0, 0.4) -- (13.0, -0.4);
+\draw[deparrow] (podB) -- node[right, font=\scriptsize] {UVM Direct} (14.2, 0.4) -- (14.2, -0.4);
+\draw[deparrow] (daemonset) -- node[left, font=\scriptsize] {\texttt{Allocate()}} (2.0, 0.4) -- (2.0, -0.4);
+
+\end{tikzpicture}
+}
+\caption{Deployment Diagram: AWS EC2 \texttt{g4dn.xlarge} Physical Node and Container Orchestration Topology}
+\label{fig:deployment_diagram}
+\par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
+\end{figure}

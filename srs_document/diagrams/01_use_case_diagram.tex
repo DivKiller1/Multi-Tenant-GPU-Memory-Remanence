@@ -1,0 +1,89 @@
+% ==============================================================================
+% DIAGRAM 1: LEVEL-2 USE CASE DIAGRAM
+% ==============================================================================
+% Preamble requirements:
+% \usepackage{tikz}
+% \usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc, backgrounds}
+
+\begin{figure}[h!]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tikzpicture}[
+    font=\small,
+    actor/.style={
+        draw, thick, circle, minimum size=0.8cm, inner sep=0pt, fill=white,
+        label={[align=center, font=\small\bfseries]below:#1}
+    },
+    usecase/.style={
+        draw, thick, ellipse, align=center, fill=gray!5, minimum width=3.2cm, minimum height=1.0cm,
+        font=\footnotesize
+    },
+    systembox/.style={
+        draw, thick, rounded corners, fill=white, inner sep=15pt
+    },
+    relarrow/.style={
+        ->, >=Stealth, thick
+    },
+    extarrow/.style={
+        ->, >=Stealth, dashed, thick
+    }
+]
+
+% Actors
+\node[actor={Tenant A Agent\\(Client Actor)}] (agentA) at (-6, 5) {};
+\node[actor={Tenant B Workload\\(Incoming Pod)}] (tenantB) at (-6, -4) {};
+\node[actor={Cluster Admin\\(Privileged)}] (admin) at (6, 5) {};
+\node[actor={Security Auditor\\(Compliance)}] (auditor) at (6, -4) {};
+
+% System Boundary Header
+\node[font=\bfseries\normalsize, align=center] (systitle) at (0, 9.2) {Secure Multi-Tenant AI Platform Boundary};
+
+% Use Cases - Top (Agent / Semantic Layer)
+\node[usecase] (uc_tool) at (-0.5, 7.5) {UC-2: Invoke External Tool\\(MCP / JSON-RPC)};
+\node[usecase] (uc_aadv) at (-2.5, 5.8) {UC-2.1: Evaluate 6D Divergence\\(AADV \& CDDI)};
+\node[usecase] (uc_perai) at (2.5, 5.8) {UC-2.2: Enforce Compute Quota\\(PERAI Estimator)};
+\node[usecase] (uc_rvs) at (-2.5, 4.0) {UC-2.3: Scan Output Leaks\\(RVS: SR + SSR)};
+\node[usecase] (uc_quarantine) at (2.5, 4.0) {UC-2.4: Quarantine Secret Output\\(Threshold $\ge 0.30$)};
+
+% Use Cases - Middle (Cross-Plane Synthesis & Admission)
+\node[usecase] (uc_cpsi) at (0, 2.0) {UC-3.1: Synthesize Cross-Plane Risk\\($CPSI = \max(\text{CDDI, RVS, PERAI, LR})$)};
+\node[usecase] (uc_admit) at (-1.5, 0.2) {UC-3: Allocate GPU to Pod\\(Handover Decision)};
+\node[usecase] (uc_taint) at (2.5, 0.2) {UC-3.2: Taint Node \& Zero VRAM\\(\texttt{cudaMemset} on Dirty)};
+\node[usecase] (uc_verify) at (2.5, -1.6) {UC-3.3: Verify Memory Cleared\\(Scanner: $LR = 0.000000$)};
+
+% Use Cases - Bottom (Infrastructure & Audit)
+\node[usecase] (uc_probe) at (0, -3.8) {UC-4: Audit Hardware Remanence\\(CuPy Streaming Allocator)};
+\node[usecase] (uc_telemetry) at (0, -5.6) {UC-5: Monitor Telemetry \& SLAs\\(TTSO Latency, ROC-AUC)};
+
+% Background System Boundary
+\begin{scope}[on background layer]
+    \node[systembox, fit=(systitle) (uc_tool) (uc_quarantine) (uc_verify) (uc_telemetry) (uc_aadv) (uc_perai)] (sysbox) {};
+\end{scope}
+
+% Actor Connections
+\draw[relarrow] (agentA) -- (uc_tool);
+\draw[relarrow] (tenantB) -- (uc_admit);
+\draw[relarrow] (admin) -- (uc_admit);
+\draw[relarrow] (admin) -- (uc_taint);
+\draw[relarrow] (auditor) -- (uc_probe);
+\draw[relarrow] (auditor) -- (uc_telemetry);
+
+% Internal Use Case Relations (include/extend)
+\draw[extarrow] (uc_tool) -- node[left, font=\scriptsize] {$\ll$include$\gg$} (uc_aadv);
+\draw[extarrow] (uc_tool) -- node[right, font=\scriptsize] {$\ll$include$\gg$} (uc_perai);
+\draw[extarrow] (uc_tool) -- node[left, font=\scriptsize] {$\ll$include$\gg$} (uc_rvs);
+\draw[extarrow] (uc_quarantine) -- node[above, font=\scriptsize] {$\ll$extend$\gg$} (uc_rvs);
+
+\draw[extarrow] (uc_admit) -- node[right, font=\scriptsize] {$\ll$include$\gg$} (uc_cpsi);
+\draw[extarrow] (uc_taint) -- node[above, font=\scriptsize] {$\ll$extend$\gg$ ($CPSI \ge 0.40$)} (uc_admit);
+\draw[extarrow] (uc_taint) -- node[right, font=\scriptsize] {$\ll$include$\gg$} (uc_verify);
+\draw[extarrow] (uc_cpsi) -- node[right, font=\scriptsize] {$\ll$include$\gg$} (uc_aadv);
+\draw[extarrow] (uc_cpsi) -- node[left, font=\scriptsize] {$\ll$include$\gg$} (uc_rvs);
+\draw[extarrow] (uc_verify) -- node[right, font=\scriptsize] {$\ll$include$\gg$} (uc_probe);
+
+\end{tikzpicture}
+}
+\caption{Level-2 Use Case Diagram: Multi-Tenant AI Platform Interactions}
+\label{fig:use_case_l2}
+\par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
+\end{figure}

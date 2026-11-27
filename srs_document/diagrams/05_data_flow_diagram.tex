@@ -1,0 +1,102 @@
+% ==============================================================================
+% DIAGRAM 5: DATA FLOW DIAGRAMS (LEVEL 0 AND LEVEL 1)
+% ==============================================================================
+% Preamble requirements:
+% \usepackage{tikz}
+% \usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc, backgrounds}
+
+\begin{figure}[h!]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tikzpicture}[
+    font=\footnotesize,
+    entity/.style={
+        draw, thick, rectangle, fill=gray!10, minimum width=2.4cm, minimum height=1.0cm, align=center,
+        font=\small\bfseries
+    },
+    process/.style={
+        draw, thick, circle, fill=white, minimum size=1.8cm, align=center, font=\scriptsize\bfseries
+    },
+    contextproc/.style={
+        draw, thick, rounded corners=8pt, fill=gray!5, minimum width=5.0cm, minimum height=2.2cm,
+        align=center, font=\normalsize\bfseries
+    },
+    datastore/.style={
+        draw, thick, rectangle, fill=white, minimum width=2.8cm, minimum height=0.7cm, align=center,
+        font=\scriptsize\bfseries, inner sep=3pt
+    },
+    dfarrow/.style={
+        ->, >=Stealth, thick
+    }
+]
+
+% ==================== SUB-DIAGRAM 5A: LEVEL 0 CONTEXT DFD ====================
+\node[font=\bfseries\normalsize] (title5A) at (7, 12.8) {5A: Level 0 Context Data Flow Diagram};
+
+\node[entity] (ent_agent) at (0, 11.2) {Tenant AI\\Agent};
+\node[entity] (ent_k8s) at (0, 8.4) {Tenant B\\Inference Pod};
+\node[contextproc] (proc_zero) at (7, 9.8) {0.0\\Secure Multi-Tenant\\AI Inference Platform};
+\node[entity] (ent_admin) at (14, 11.2) {Cluster Admin /\\Security Auditor};
+\node[entity] (ent_mcp) at (14, 8.4) {External MCP\\Tool Server};
+
+\draw[dfarrow] (ent_agent) -- node[above, font=\scriptsize] {Tool-Call JSON-RPC} (proc_zero.160);
+\draw[dfarrow] (proc_zero.175) -- node[below, font=\scriptsize] {Filtered Response / Quarantine} (ent_agent);
+\draw[dfarrow] (ent_k8s) -- node[above, font=\scriptsize] {GPU Pod Manifest Request} (proc_zero.195);
+\draw[dfarrow] (proc_zero.210) -- node[below, font=\scriptsize] {Device Allocation Token} (ent_k8s);
+\draw[dfarrow] (proc_zero.20) -- node[above, font=\scriptsize] {Audit Telemetry, TTSO, ROC-AUC} (ent_admin);
+\draw[dfarrow] (ent_admin) -- node[below, font=\scriptsize] {Admission Threshold ($\theta$)} (proc_zero.5);
+\draw[dfarrow] (proc_zero.340) -- node[above, font=\scriptsize] {Validated Tool Request} (ent_mcp);
+\draw[dfarrow] (ent_mcp) -- node[below, font=\scriptsize] {Raw Tool Execution Output} (proc_zero.355);
+
+% Divider
+\draw[thick, double, gray!40] (-0.5, 6.8) -- (14.5, 6.8);
+
+% ==================== SUB-DIAGRAM 5B: LEVEL 1 DETAILED DFD ====================
+\node[font=\bfseries\normalsize] (title5B) at (7, 6.0) {5B: Level 1 Decomposed Data Flow Diagram};
+
+% External Entities 5B
+\node[entity] (e_agent) at (-0.5, 4.0) {AI Agent};
+\node[entity] (e_tool) at (14.5, 4.0) {MCP Server};
+\node[entity] (e_podB) at (-0.5, -2.5) {Tenant B Pod};
+\node[entity] (e_gpu) at (14.5, -2.5) {NVIDIA T4 GPU\\(Hardware)};
+
+% Processes
+\node[process] (p1) at (3.5, 4.0) {1.0\\Semantic\\AuthZ\\(AADV/CDDI)};
+\node[process] (p2) at (7.0, 4.0) {2.0\\Resource\\Quota\\(PERAI)};
+\node[process] (p3) at (10.5, 4.0) {3.0\\Residual\\Quarantine\\(RVS)};
+\node[process] (p4) at (7.0, 0.5) {4.0\\CPSI Risk\\Synthesis\\Engine};
+\node[process] (p5) at (3.5, -2.5) {5.0\\K8s Pod\\Admission\\Controller};
+\node[process] (p6) at (10.5, -2.5) {6.0\\Verifiable\\VRAM\\Sanitizer};
+
+% Data Stores
+\node[datastore] (d1) at (7.0, 2.4) {D1: Session State (\texttt{session\_state.json})};
+\node[datastore] (d2) at (10.5, 5.8) {D2: Crown-Jewel Corpus};
+\node[datastore] (d3) at (7.0, -2.5) {D3: GPU Allocation Token Registry};
+
+% Flows 5B
+\draw[dfarrow] (e_agent) -- node[above, font=\scriptsize] {Tool Call} (p1);
+\draw[dfarrow] (p1) -- node[above, font=\scriptsize] {Pass ($D=0$)} (p2);
+\draw[dfarrow] (p1) -- node[left, font=\scriptsize] {Record CDDI} (d1);
+\draw[dfarrow] (p2) -- node[above, font=\scriptsize] {Quota OK} (e_tool);
+\draw[dfarrow] (p2) -- node[right, font=\scriptsize] {Record $\hat{C}$} (d1);
+\draw[dfarrow] (e_tool) -- node[above, font=\scriptsize] {Raw Output} (p3);
+\draw[dfarrow] (d2) -- node[right, font=\scriptsize] {Embeddings} (p3);
+\draw[dfarrow] (p3) -- node[left, font=\scriptsize] {Record RVS} (d1);
+\draw[dfarrow] (p3.north) to[bend right=25] node[above, font=\scriptsize] {Clean Response} (e_agent.north);
+
+\draw[dfarrow] (d1) -- node[right, font=\scriptsize] {Session Telemetry} (p4);
+\draw[dfarrow] (p4) -- node[right, font=\scriptsize] {Risk Score ($CPSI$)} (p5);
+\draw[dfarrow] (e_podB) -- node[above, font=\scriptsize] {Scheduling Request} (p5);
+\draw[dfarrow] (p5) -- node[above, font=\scriptsize] {If $CPSI \ge 0.40$} (p6);
+\draw[dfarrow] (p5) -- node[above, font=\scriptsize] {If $CPSI < 0.40$} (d3);
+\draw[dfarrow] (p6) -- node[above, font=\scriptsize] {\texttt{cudaMemset()}} (e_gpu);
+\draw[dfarrow] (e_gpu) -- node[below, font=\scriptsize] {Verify $LR = 0.0$} (p6);
+\draw[dfarrow] (p6) -- node[below, font=\scriptsize] {Clean Confirmation} (d3);
+\draw[dfarrow] (d3) -- node[below, font=\scriptsize] {Grant GPU Token} (e_podB);
+
+\end{tikzpicture}
+}
+\caption{Data Flow Diagrams: Level 0 Context Diagram and Level 1 Decomposed Data Flows}
+\label{fig:dfd_diagrams}
+\par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
+\end{figure}

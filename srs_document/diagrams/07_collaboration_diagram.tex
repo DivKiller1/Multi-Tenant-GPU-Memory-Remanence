@@ -1,0 +1,92 @@
+% ==============================================================================
+% DIAGRAM 7: COLLABORATION (COMMUNICATION) DIAGRAM
+% ==============================================================================
+% Preamble requirements:
+% \usepackage{tikz}
+% \usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc, backgrounds}
+
+\begin{figure}[h!]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tikzpicture}[
+    font=\footnotesize,
+    object/.style={
+        draw, thick, rectangle, fill=gray!10, minimum width=2.8cm, minimum height=1.0cm, align=center,
+        inner sep=5pt
+    },
+    link/.style={
+        draw, thick, gray!80
+    },
+    msglabel/.style={
+        font=\scriptsize, align=center
+    }
+]
+
+% Objects Layout
+\node[object] (agent) at (-5, 6) {\underline{:AIAgent}\\\textit{(Tenant A Client)}};
+\node[object] (gw) at (0, 6) {\underline{:ToolGateway}\\\textit{(\texttt{tool\_gateway.py})}};
+\node[object] (perai) at (5, 6) {\underline{:PERAIEstimator}\\\textit{(\texttt{perai.py})}};
+
+\node[object] (mcptool) at (5, 2.5) {\underline{:MCPServer}\\\textit{(External Tool)}};
+\node[object] (rvs) at (0, 2.5) {\underline{:RVSAnalyzer}\\\textit{(\texttt{rvs.py})}};
+\node[object] (store) at (-5, 2.5) {\underline{:SessionStore}\\\textit{(\texttt{session\_state.json})}};
+
+\node[object] (podA) at (-5, -2) {\underline{:TenantAPod}\\\textit{(Workload Exits)}};
+\node[object] (k8sapi) at (0, -2) {\underline{:K8sAPIServer}\\\textit{(Cluster Core)}};
+\node[object] (controller) at (5, -2) {\underline{:CrossPlaneCtrl}\\\textit{(\texttt{k8s\_controller.py})}};
+
+\node[object] (gate) at (5, -6) {\underline{:AdmissionGate}\\\textit{(\texttt{admission\_gate.py})}};
+\node[object] (sanitizer) at (0, -6) {\underline{:GPUVRAMSanitizer}\\\textit{(\texttt{cudaMemset})}};
+\node[object] (podB) at (-5, -6) {\underline{:TenantBPod}\\\textit{(Admitted Workload)}};
+
+% Links and Numbered Communication Messages
+% 1. Agent to ToolGateway
+\draw[link] (agent) -- (gw);
+\node[msglabel, above] at (-2.5, 6.0) {1: \texttt{submit\_tool\_call()} $\rightarrow$\\10: \texttt{return\_result() / QUARANTINE} $\leftarrow$};
+
+% 2. ToolGateway to PERAIEstimator
+\draw[link] (gw) -- (perai);
+\node[msglabel, above] at (2.5, 6.0) {2: \texttt{estimate\_cost()} $\rightarrow$\\3: \texttt{quota\_decision} $\leftarrow$};
+
+% 3. ToolGateway to MCPServer
+\draw[link] (gw) -- (mcptool);
+\node[msglabel, right] at (1.5, 4.4) {4: \texttt{invoke\_mcp\_tool()} $\rightarrow$\\5: \texttt{tool\_output} $\leftarrow$};
+
+% 4. ToolGateway to RVSAnalyzer
+\draw[link] (gw) -- (rvs);
+\node[msglabel, left] at (0, 4.2) {6: \texttt{evaluate\_rvs()} $\rightarrow$\\7: \texttt{rvs\_score} $\leftarrow$};
+
+% 5. ToolGateway to SessionStore
+\draw[link] (gw) -- (store);
+\node[msglabel, left] at (-1.8, 4.3) {8: \texttt{record\_cddi()} $\rightarrow$\\9: \texttt{update\_budget()} $\rightarrow$};
+
+% 6. Pod A to K8s API
+\draw[link] (podA) -- (k8sapi);
+\node[msglabel, above] at (-2.5, -2.0) {11: \texttt{process\_exit} $\rightarrow$};
+
+% 7. K8s API to Controller
+\draw[link] (k8sapi) -- (controller);
+\node[msglabel, above] at (2.5, -2.0) {12: \texttt{watch\_event(PodDelete)} $\rightarrow$\\18: \texttt{bind\_pod(TenantB)} $\leftarrow$};
+
+% 8. Controller to Store
+\draw[link] (controller) -- (store);
+\node[msglabel, left] at (-0.2, 0.2) {13: \texttt{GET /session} $\rightarrow$};
+
+% 9. Controller to AdmissionGate
+\draw[link] (controller) -- (gate);
+\node[msglabel, right] at (5.0, -4.0) {14: \texttt{eval\_handover(CPSI)} $\rightarrow$\\17: \texttt{handover\_approved} $\leftarrow$};
+
+% 10. AdmissionGate to Sanitizer
+\draw[link] (gate) -- (sanitizer);
+\node[msglabel, below] at (2.5, -6.0) {15: \texttt{dispatch\_memset()} $\rightarrow$\\16: \texttt{verify\_zero\_lr()} $\leftarrow$};
+
+% 11. K8s API to Pod B
+\draw[link] (k8sapi) -- (podB);
+\node[msglabel, left] at (-2.2, -4.0) {19: \texttt{allocate\_gpu\_token()} $\rightarrow$};
+
+\end{tikzpicture}
+}
+\caption{System Collaboration (Communication) Diagram: Object Links and Numbered Runtime Messages}
+\label{fig:collaboration_diagram}
+\par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
+\end{figure}

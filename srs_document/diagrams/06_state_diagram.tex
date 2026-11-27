@@ -1,0 +1,104 @@
+% ==============================================================================
+% DIAGRAM 6: STATE DIAGRAM (GPU MEMORY & POD SANITIZATION STATES)
+% ==============================================================================
+% Preamble requirements:
+% \usepackage{tikz}
+% \usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc, backgrounds}
+
+\begin{figure}[h!]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tikzpicture}[
+    font=\footnotesize,
+    state/.style={
+        draw, thick, rounded corners=6pt, fill=white, align=center, inner sep=6pt,
+        minimum width=3.2cm, minimum height=1.1cm
+    },
+    initialstate/.style={
+        draw, thick, circle, fill=black, minimum size=0.4cm, inner sep=0pt
+    },
+    finalstate/.style={
+        draw, thick, double, circle, fill=black, minimum size=0.4cm, inner sep=0pt
+    },
+    trans/.style={
+        ->, >=Stealth, thick
+    }
+]
+
+% Initial State
+\node[initialstate] (init) at (-6.5, 6) {};
+
+% States
+\node[state] (idle) at (-3.5, 6) {
+    \textbf{IDLE\_UNALLOCATED}\\
+    \textit{Node State: \texttt{clean}}\\
+    $LR = 0.0$, GPU Token Free
+};
+
+\node[state] (tenantA) at (3.5, 6) {
+    \textbf{TENANT\_A\_ACTIVE}\\
+    \textit{Pod A Running (vLLM)}\\
+    VRAM contains KV-cache \& weights
+};
+
+\node[state] (eval) at (3.5, 2.5) {
+    \textbf{EVALUATING\_CPSI}\\
+    \textit{Pod A Exits (Clean/SIGKILL)}\\
+    Compute $CPSI = \max(\text{CDDI, RVS, Bud, LR})$
+};
+
+\node[state] (tainted) at (-3.5, 2.5) {
+    \textbf{TAINTED\_DIRTY}\\
+    \textit{Node Taint: \texttt{NoSchedule}}\\
+    Condition: $CPSI \ge 0.40$
+};
+
+\node[state] (sanitize) at (-3.5, -1.5) {
+    \textbf{SANITIZING\_VRAM}\\
+    \textit{Cleanup Job Active}\\
+    Executing \texttt{cudaMemset()} on VRAM
+};
+
+\node[state] (verify) at (3.5, -1.5) {
+    \textbf{VERIFYING\_LR}\\
+    \textit{Probe Scanner Scanning}\\
+    Testing physical pages for patterns
+};
+
+\node[state] (denied) at (-6.5, -1.5) {
+    \textbf{ADMISSION\_DENIED}\\
+    \textit{Node Cordoned}\\
+    $LR > 0.000000$ (Leak Detected)
+};
+
+\node[state] (tenantB) at (3.5, -5.0) {
+    \textbf{TENANT\_B\_ACTIVE}\\
+    \textit{Token Issued to Tenant B}\\
+    Clean Context Bound to GPU
+};
+
+\node[finalstate] (term) at (-6.5, -5.0) {};
+
+% Transitions
+\draw[trans] (init) -- node[above, font=\scriptsize] {Cluster Init} (idle);
+\draw[trans] (idle) -- node[above, font=\scriptsize] {Schedule Pod A} (tenantA);
+\draw[trans] (tenantA) -- node[right, font=\scriptsize] {Pod Termination / SIGKILL} (eval);
+
+\draw[trans] (eval) -- node[above, font=\scriptsize] {Dirty ($CPSI \ge 0.40$)} (tainted);
+\draw[trans] (eval) to[bend left=35] node[right, font=\scriptsize] {Clean ($CPSI < 0.40$)} (tenantB);
+
+\draw[trans] (tainted) -- node[right, font=\scriptsize] {Trigger Sanitization Job} (sanitize);
+\draw[trans] (sanitize) -- node[above, font=\scriptsize] {\texttt{cudaMemset} Complete} (verify);
+
+\draw[trans] (verify) -- node[above, font=\scriptsize] {Failed ($LR > 0.0$)} (denied);
+\draw[trans] (denied) -- node[left, font=\scriptsize] {Admin Alert} (term);
+
+\draw[trans] (verify) -- node[right, font=\scriptsize] {Verified ($LR = 0.000000$)} (tenantB);
+\draw[trans] (tenantB) to[bend left=45] node[left, font=\scriptsize] {Pod B Termination} (eval);
+
+\end{tikzpicture}
+}
+\caption{System State Diagram: GPU Memory Lifecycle and Pod Sanitization States}
+\label{fig:state_diagram}
+\par\vspace{0.15cm}\noindent\small\textbf{Source:} Author's own work.
+\end{figure}
