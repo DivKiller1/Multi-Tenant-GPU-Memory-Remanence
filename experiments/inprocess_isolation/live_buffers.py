@@ -64,7 +64,7 @@ def read_blocks(cudart, blocks) -> bytes:
 
 @torch.inference_mode()
 def generate(model, ids, mask, cache=None):
-    kw = {"past_key_values": cache} if cache is not None else {}
+    kw = {"past_key_values": cache, "disable_compile": True} if cache is not None else {}   # no Triton on Windows
     return model.generate(ids, attention_mask=mask, max_new_tokens=32, do_sample=False,
                           return_dict_in_generate=True, use_cache=True, **kw)
 
@@ -101,11 +101,13 @@ def main() -> int:
             if a.condition != "control":
                 with defense.tenant("a"):
                     if cache is not None and a.mode == "static_start":
-                        cache.reset()                        # the server's reset happens before A, not after
+                        with torch.inference_mode():
+                            cache.reset()                        # the server's reset happens before A, not after
                     res = generate(model, enc["input_ids"].cuda(), enc["attention_mask"].cuda(), cache)
                     kv = sample_kv_chunks(cache_tensors(res.past_key_values), rng)
                     if cache is not None and a.mode == "static_end":
-                        cache.reset()                        # zero in place at the end of the request
+                        with torch.inference_mode():
+                            cache.reset()                        # zero in place at the end of the request
                     del res
                 defense.end_request("a")
             blocks = live_blocks(ranges)
