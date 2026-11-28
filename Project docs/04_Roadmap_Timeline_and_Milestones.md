@@ -99,7 +99,8 @@ Two-semester capstone: a measurement study of GPU memory isolation between AI-in
 
 ## 9. Remaining Milestones (in order)
 
-1. Paper draft (`paper/draft.md`) and a dry run of the live demo (`experiments/inprocess_isolation/demo.py`).
-2. Extend `analyze.py` to cover the November reruns and MPS before regenerating figures (running it as it stands overwrites the hand-edited reports).
-3. Package `TenantIsolation` and the vLLM hook as a library.
-4. Final report and presentation built on Docs 01–07 and `THREAT_MODEL.md`.
+1. A dry run of the live demo (`experiments/inprocess_isolation/demo.py`) and the presentation, built on Docs 01–07 and `THREAT_MODEL.md`.
+2. Paper: replace the citation placeholders in `paper/draft.md` and choose a venue.
+3. Final report: complete the placeholders in `srs_document/`.
+
+Not planned before submission (state as future work): packaging `TenantIsolation` and the vLLM hook as a library; extending `analyze.py` to compute the November reruns and MPS; the tests listed in `THREAT_MODEL.md` §4.

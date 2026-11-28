@@ -74,11 +74,11 @@ A: The pattern generator built the buffer 64 bytes at a time in Python (~32 s pe
 **Q: Is the in-process leak an actual attack?**
 A: It shows the data is *present*: the next tenant's tensor literally contains the previous tenant's bytes until overwritten. Exploiting it needs an uninitialised read in the shared process (for example `torch.empty` without a write, a bug, or attacker code in a plugin or tool running inside the server). In our serving-loop test (Task 4B), such a read recovered the prior tenant's prompt as plain text in 30/30 trials, while a normal API request for the next tenant was unaffected. So the exposure is to code inside the server, not to ordinary API users.
 
-**Q: Why not test vLLM directly?**
-A: We tested a HuggingFace serving loop instead (Task 4B), which runs on a 4 GB laptop GPU. vLLM manages KV memory in paged blocks and may behave differently; it is the next test, and we make no claim about it yet.
+**Q: Did you test vLLM?**
+A: Yes, vLLM 0.6.3 on a Tesla T4. Part of the previous tenant's KV data (32% of its blocks) survived the next tenant's request in 30/30 trials; zeroing freed blocks gave 0/30 at about 1% throughput cost. Under concurrent batching, a hook in the block manager cut stale values from about 58% to the 0.5% noise floor. Its shared prefix cache also leaked through timing (30/30), and a per-tenant cache salt reduced that to chance (5/30). Newer vLLM versions and TGI are untested.
 
 **Q: How would you fix the in-process leak?**
-A: Options, in increasing isolation: zero tenant-owned tensors on free; per-tenant allocator pools; one process per tenant. Each trades throughput for isolation, and measuring that trade-off is the natural follow-up.
+A: We built two fixes. Scrubbing freed memory on each tenant switch (`TenantIsolation`) gave 0/30 leaks at about 1.4 ms per request. Per-tenant allocator pools also gave 0 leaks without per-request zeroing, at a memory cost (+26 MiB per active tenant against a flat 6 MiB with scrubbing). PyTorch's fill-on-empty stops a `torch.empty` reader but not one that reads the allocator directly. One process per tenant is the strongest option. Scrubbing freed memory does not cover memory that is still allocated: a static KV cache must be reset at the end of each request.
 
 ### Agent gateway
 
@@ -92,7 +92,7 @@ A: Our own audit found that the evaluation script set the call's required privil
 A: The synthetic attacks were built by flipping exactly the fields the gateway checks, and the tenant-transition scores were assigned from the labels. Those numbers measure the generator, not detection. The synthetic set remains useful as a conformance test (does the gateway enforce its rules?).
 
 **Q: So is the gateway useless?**
-A: As a detector of injection, yes, in its current form. As a policy enforcer it does what it is told; the problem is that "this agent may only read" is the wrong policy for agents that legitimately write. The finding is that per-task tool policies (which tools and arguments this user request justifies) are needed. That is consistent with newer defenses in the literature.
+A: As a detector of injection, yes, in its current form. As a policy enforcer it does what it is told; the problem is that "this agent may only read" is the wrong policy for agents that legitimately write. We then built a per-task tool policy (which tools and arguments this user request justifies) with argument provenance: 86.2% of successful attacks blocked at 16.5% of benign tasks, falling to 70.1% against a simulated adaptive attacker. This direction is consistent with newer defenses in the literature.
 
 **Q: Is anything about the gateway still valid?**
 A: Yes: its rule conformance (10/10 policy cases), its overhead (0.0860 ms mean, 0.4494 ms P99, single client), and the timing-based CDDI on real vLLM traffic (FPR 1.53%; detects sweep probing at 42.5–77.5% TPR but not burst or oracle patterns).
@@ -114,7 +114,7 @@ A: It is a container-escape bug in the NVIDIA Container Toolkit, not a memory le
 A: Every revision is recorded and traceable rather than silent. Verdict rules were fixed before the data (PREREGISTRATION.md, 2026-10-03); changes are numbered amendments; raw logs are immutable; and the gateway audit lists each withdrawn number with its cause. The revisions all made claims weaker, not stronger.
 
 **Q: What are the biggest limitations?**
-A: One formal hardware platform; one small model and one consumer GPU for the in-process test; no vLLM/TGI test; pattern-based detection (cannot see transformed data); 97 benign AgentDojo episodes (wide intervals). Full list: `THREAT_MODEL.md` §4.
+A: One formal hardware platform; one small model and one consumer GPU for the in-process serving-loop test; vLLM tested only at version 0.6.3 and TGI not at all; the in-process attacker must already run code inside the server; the cross-process scanner matches a known pattern (cannot see transformed data); 97 benign AgentDojo episodes (wide intervals); no live model behind the gateway. Full list: `THREAT_MODEL.md` §4.
 
 **Q: Is publishing exploit code a risk?**
 A: All experiments ran on the team's own instances and laptop. The harness writes and reads its own random pattern; it does not target other users or systems.
@@ -125,7 +125,7 @@ A: All experiments ran on the team's own instances and laptop. The harness write
 A: Infrastructure (AWS testbed, cost control), GPU security (harness, matrix, allocator study, amendments), agent security (gateway), evaluation and documentation (statistics, real-workload evaluation, audit, docs). See `05_Team_Roles_and_Responsibilities.md`.
 
 **Q: With unlimited budget, what next?**
-A: Repeat the matrix across driver versions and GPUs (A10G, L4, H100 with and without MIG, vGPU) at n ≥ 30; run Task 4B on vLLM and TGI; build and benchmark tenant-scoped allocator pools; evaluate a per-task-policy gateway on AgentDojo.
+A: Repeat the matrix across driver versions and GPUs (A10G, L4, H100 with and without MIG, vGPU) at n ≥ 30; test newer vLLM engines and TGI, and repeat the in-process tests with larger models; run MPS with both clients alive; package the fixes as a library; evaluate the gateway with a live model and an attacker that rewrites its injections.
 
 ---
 

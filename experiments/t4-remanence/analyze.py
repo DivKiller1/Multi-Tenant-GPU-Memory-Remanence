@@ -5,6 +5,7 @@ Updated per Pre-Registration Amendment 002.
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import os
@@ -471,7 +472,7 @@ PyTorch's caching allocator was evaluated across 180 trials ($n = 30$ per condit
 
 **Run ID:** `matrix_20261005T083343Z`  
 **Device:** NVIDIA {gpu_name} (Turing TU104, 15,360 MiB VRAM)  
-**Driver:** {driver_ver} (CUDA 13.2 capability, PyTorch CUDA 12.4 runtime) | **Kernel:** 6.8.0-1017-aws  
+**Driver:** {driver_ver} (CUDA 13.2 capability, PyTorch CUDA 12.4 runtime) | **Kernel:** 6.8.0-1066-aws  
 **Audit Protocol:** Tasks 1–6 Compliance Verification (Amendments 001 & 002)
 
 ---
@@ -548,6 +549,14 @@ PyTorch's caching allocator was evaluated under 6 distinct multi-tenant allocati
 
 
 def main():
+    parser = argparse.ArgumentParser(
+        description="Recompute statistics and figures from the October 2026 raw records.")
+    parser.add_argument(
+        "--write-reports", action="store_true",
+        help="ALSO overwrite REPORT.md and COMPREHENSIVE_EXPERIMENT_RESULTS.md. Both were "
+             "edited by hand after generation (November results); those edits will be lost.")
+    args = parser.parse_args()
+
     print("=" * 68)
     print(" EXECUTING RIGOROUS STATISTICAL ANALYSIS & REPORT GENERATION")
     print("=" * 68)
@@ -578,10 +587,13 @@ def main():
     print(f"[ANALYZE] Saved aggregated stats to: {out_json}")
 
     generate_figures(matrix_stats, task4_stats)
-    write_reports(matrix_stats, task4_stats, env, pre_val, post_val, mps_records)
+    if args.write_reports:
+        write_reports(matrix_stats, task4_stats, env, pre_val, post_val, mps_records)
+    else:
+        print("[ANALYZE] Reports left untouched (hand-edited). Use --write-reports to overwrite.")
 
     print("\n" + "=" * 68)
-    print(" ALL DELIVERABLES GENERATED SUCCESSFULLY.")
+    print(" ANALYSIS COMPLETE.")
     print("=" * 68)
 
 

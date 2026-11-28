@@ -91,7 +91,7 @@ d:\Multi-Tenant-GPU-Memory-Remanence\
 ## 5. Next Critical Milestones for Incoming Agent
 Status as of 2026-11-26 (see `HANDOVER_INDEX.md` §3a):
 
-1. ~~Fix pattern generator~~: **done** (Amendment 003; vectorised and byte-identical, not seed tiling). **Next:** rerun `size_85pct_vram` and `alloc_fragmented` (n = 30) on a Tesla T4.
+1. ~~Fix pattern generator~~: **done** (Amendment 003; vectorised and byte-identical, not seed tiling). The rerun of `size_85pct_vram` and `alloc_fragmented` (n = 30, Tesla T4) is also **done**: 0 matches.
 2. ~~Task 4 Part B~~: **done** on the RTX 2050 (HuggingFace, Qwen2.5-0.5B), with the `TenantIsolation` fix and its overhead measured (`experiments/inprocess_isolation/`).
 3. ~~Align Project Docs 01–07~~: **done**, plus README and THREAT_MODEL. Superseded files moved to `archive/`; SRS re-specified 2026-11-27.
 4. ~~Gateway evaluation circularity~~: **audited**; leaked metrics withdrawn; label-blind AgentDojo evaluation added (`evaluation/EVALUATION_VALIDITY_AUDIT.md`).

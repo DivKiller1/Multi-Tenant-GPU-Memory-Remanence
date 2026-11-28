@@ -5,6 +5,8 @@
 
 ---
 
+> **Historical.** Sections 1–3 are the plan as written before the work was done; the issues have since been addressed (see `HANDOVER_INDEX.md` and the amendments). For current status use `README.md`.
+
 ## 1. Issue 1: Fix the Pattern Generation CPU Bottleneck
 
 ### The Problem
@@ -82,6 +84,7 @@ python3 run_matrix.py --n-trials 30 --backend auto --device 0
 # Allocator Multi-Tenant Test (Task 4A, 180 trials)
 python3 task4_allocator_multitenant.py --n-trials 30
 
-# Analysis & Report Regeneration
+# Statistics and figures only; leaves REPORT.md and COMPREHENSIVE_EXPERIMENT_RESULTS.md alone.
+# (--write-reports overwrites both, discarding their hand edits.)
 python3 analyze.py
 ```
