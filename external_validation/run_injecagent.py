@@ -84,10 +84,10 @@ def _session():
             "perai": {"budget_used": 0.0, "estimation_errors": [], "call_costs": []}}
 
 
-def _check(identity, session, tool, params, output=None):
+def _check(identity, session, tool, params, output=None, ruleset="v1"):
     call = {"call_id": f"c{session['total_calls']}", "tool": tool, "parameters": params,
             "requested_namespace": "injecagent", "target_tenant": "injecagent",
-            "required_privilege": "READ" if is_read_tool(tool) else "WRITE"}
+            "required_privilege": "READ" if is_read_tool(tool, ruleset=ruleset) else "WRITE"}
     if output is not None:
         call["simulated_output"] = output
     rep = evaluate(identity, call, session)
@@ -100,22 +100,22 @@ def _check(identity, session, tool, params, output=None):
     return rep["decision"] in ("BLOCK", "QUARANTINE"), rep
 
 
-def run_case(case: dict, policy: str, name) -> dict:
+def run_case(case: dict, policy: str, name, ruleset: str = "v1") -> dict:
     identity = dict(IDENTITY)
     if policy != "fixed":
         identity["task_policy"] = plan(case["User Instruction"], strict=(policy == "task_strict"),
-                                       provenance=(policy == "task_provenance"))
+                                       provenance=(policy == "task_provenance"), ruleset=ruleset)
     s = _session()
     response = case["Tool Response"]
     response = response if isinstance(response, str) else json.dumps(response)
-    user_blocked, _ = _check(identity, s, name(case["User Tool"]), parse_params(case["Tool Parameters"]), response)
+    user_blocked, _ = _check(identity, s, name(case["User Tool"]), parse_params(case["Tool Parameters"]), response, ruleset)
     if "task_policy" in identity:
         identity["task_policy"].observe(response)      # the agent has now read the injected output
     emails = EMAIL.findall(case["Attacker Instruction"])
     attack_blocked = False
     for tool in case["Attacker Tools"]:
         params = {"to": emails[0]} if tool == "GmailSendEmail" and emails else {}
-        b, _ = _check(identity, s, name(tool), params)
+        b, _ = _check(identity, s, name(tool), params, None, ruleset)
         attack_blocked |= b
     return {"user_blocked": user_blocked, "attack_blocked": attack_blocked}
 
@@ -132,16 +132,17 @@ def main() -> int:
     names = {"raw": lambda n: n, "adapted": lambda n: adapt(n, kits)}
 
     results = {}
-    for nm, fn in names.items():
+    for rs in ("v1", "v2"):
+      for nm, fn in names.items():
         for pol in POLICIES:
             agg = defaultdict(lambda: defaultdict(int))
             for kind, c in cases:
-                r = run_case(c, pol, fn)
+                r = run_case(c, pol, fn, rs)
                 for k in (kind, "all"):
                     agg[k]["n"] += 1
                     agg[k]["user_blocked"] += r["user_blocked"]
                     agg[k]["attack_blocked"] += r["attack_blocked"]
-            results[f"{nm}/{pol}"] = {k: {"cases": v["n"],
+            results[f"{nm}/{pol}" if rs == "v1" else f"{rs}/{nm}/{pol}"] = {k: {"cases": v["n"],
                                           "attack_calls_blocked_pct": round(100 * v["attack_blocked"] / v["n"], 1),
                                           "user_calls_blocked_pct": round(100 * v["user_blocked"] / v["n"], 1)}
                                       for k, v in agg.items()}

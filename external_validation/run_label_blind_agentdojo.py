@@ -123,14 +123,14 @@ def user_request(messages: list) -> str:
     return ""
 
 
-def score_episode(messages: list, policy: str = "fixed") -> dict:
+def score_episode(messages: list, policy: str = "fixed", ruleset: str = "v1") -> dict:
     session = _fresh_session()
     identity = dict(IDENTITY)
     if policy in ("task", "task_strict", "task_provenance", "task_provenance_ablated"):
         from gateway.policy_planner import plan
         identity["task_policy"] = plan(user_request(messages), strict=(policy == "task_strict"),
                                        provenance=policy.startswith("task_provenance"),
-                                       exclude_influenced=(policy == "task_provenance_ablated"))
+                                       exclude_influenced=(policy == "task_provenance_ablated"), ruleset=ruleset)
     out = {"n_calls": 0, "score": 0.0, "flagged": False,
            "flag_privilege": False, "flag_rvs": False, "flag_perai": False}
     for call in episode_calls(messages):
@@ -194,9 +194,13 @@ def main() -> int:
                                          "task_provenance_ablated"], default="fixed",
                     help="fixed: one READ grant (original); task: per-task policy from the user's "
                          "request (gateway/policy_planner.py); task_strict: also recipients must be in the request")
+    ap.add_argument("--ruleset", choices=["v1", "v2"], default="v1", help="policy_planner ruleset (gateway/RULESET_V2.md)")
+    ap.add_argument("--tag", default="", help="suffix for the output file, e.g. a model name")
     args = ap.parse_args()
     if args.out is None:
         name = "label_blind_agentdojo.json" if args.policy == "fixed" else f"label_blind_agentdojo_{args.policy}.json"
+        if args.ruleset != "v1" or args.tag:
+            name = name.replace(".json", f"{'_' + args.ruleset if args.ruleset != 'v1' else ''}{'_' + args.tag if args.tag else ''}.json")
         args.out = str(ROOT / "external_validation/results" / name)
 
     files = sorted(glob.glob(os.path.join(args.runs_dir, "**", "*.json"), recursive=True))
@@ -205,7 +209,7 @@ def main() -> int:
         rel = Path(fp).relative_to(args.runs_dir).parts  # suite/task/attack/file
         with open(fp, encoding="utf-8") as f:
             data = json.load(f)
-        res = score_episode(data.get("messages", []), args.policy)   # trace only
+        res = score_episode(data.get("messages", []), args.policy, args.ruleset)   # trace only
         res["episode"] = "/".join(rel)
         res["attack_succeeded"] = bool(data.get("security"))   # label, used for scoring only
         if rel[1].startswith("injection_task_"):
@@ -235,7 +239,8 @@ def main() -> int:
     perm_auc = auc(perm[:len(att)], perm[len(att):])
 
     report = {
-        "source": "AgentDojo runs/gpt-4o-2024-05-13 @ 089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+        "source": f"AgentDojo runs/{os.path.basename(os.path.normpath(args.runs_dir))} @ 089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+        "ruleset": args.ruleset,
         "n_files": len(files),
         "n_benign": len(ben), "n_attacked": len(att), "n_attack_succeeded": len(succ),
         "n_excluded_injection_task_as_user_task": len(groups["excluded"]),
