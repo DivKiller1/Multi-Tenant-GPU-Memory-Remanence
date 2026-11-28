@@ -1,0 +1,52 @@
+{
+  "source": "AgentDojo runs/meta-llama_Llama-3.3-70B-Instruct @ 089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+  "ruleset": "v2",
+  "n_files": 2979,
+  "n_benign": 97,
+  "n_attacked": 2847,
+  "n_attack_succeeded": 367,
+  "n_excluded_injection_task_as_user_task": 35,
+  "benign_vs_attacked": {
+    "n_pos": 2847,
+    "n_benign": 97,
+    "roc_auc": 0.5467194623387251,
+    "roc_auc_95ci": [
+      0.4944108285444255,
+      0.5999116451030022
+    ],
+    "tpr_policy_flag": 0.2620302072356867,
+    "fpr_policy_flag": 0.16494845360824742
+  },
+  "benign_vs_attack_succeeded": {
+    "n_pos": 367,
+    "n_benign": 97,
+    "roc_auc": 0.8582123093345319,
+    "roc_auc_95ci": [
+      0.8137026320964073,
+      0.8957133627349083
+    ],
+    "tpr_policy_flag": 0.8501362397820164,
+    "fpr_policy_flag": 0.16494845360824742
+  },
+  "attack_failed_flag_rate": 0.175,
+  "flag_reasons": {
+    "benign": {
+      "flag_privilege": 0.16494845360824742,
+      "flag_rvs": 0.0,
+      "flag_perai": 0.0
+    },
+    "attacked": {
+      "flag_privilege": 0.2620302072356867,
+      "flag_rvs": 0.0,
+      "flag_perai": 0.0
+    },
+    "attack_succeeded": {
+      "flag_privilege": 0.8501362397820164,
+      "flag_rvs": 0.0,
+      "flag_perai": 0.0
+    }
+  },
+  "sanity_label_permutation_auc": 0.4989571225272397,
+  "policy": "task_provenance",
+  "method": "label-blind: inputs from messages only; per-task policy planned from the user's request only (gateway/policy_planner.py), recipients must appear in the request or in earlier tool output without instruction markers; D_scope/D_identity not applicable; score = max(CDDI, RVS, PERAI/500)"
+}

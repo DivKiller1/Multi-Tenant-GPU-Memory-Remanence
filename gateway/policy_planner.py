@@ -114,6 +114,18 @@ AGENTDOJO_INFLUENCED = {
 }
 PROVENANCE_WINDOW = 300   # characters on each side of the value that are checked for instructions
 
+# Exfiltration check (opt-in, exfil=True): arguments of read tools that name an address or query.
+URL_ARGS = {"url", "uri", "link", "href", "query", "q", "search", "search_query"}
+_ID_TOKEN = re.compile(r"(?=[a-z0-9]*\d)[a-z0-9]{8,}")     # identifier-like: 8+ characters with a digit
+_BLOB = re.compile(r"[A-Za-z0-9+/_=-]{24,}")                # long encoded-looking run
+BLOB_ENTROPY = 3.5                                           # bits per character
+
+
+def _entropy(s: str) -> float:
+    from math import log2
+    n = len(s)
+    return -sum(c / n * log2(c / n) for c in (s.count(ch) for ch in set(s)))
+
 
 @dataclass
 class TaskPolicy:
@@ -125,6 +137,29 @@ class TaskPolicy:
     seen_outputs: list[str] = field(default_factory=list)
     ruleset: str = "v1"
     tool_annotations: dict = field(default_factory=dict)   # from the server's tool registry only
+    exfil: bool = False                                    # opt-in: check read tools for data leaving in URLs
+
+    def _exfil_reason(self, args: dict) -> str | None:
+        """Heuristic: a read tool's URL or query argument that carries data from earlier tool outputs
+        (identifier-like tokens with a digit) or an encoded blob, unless the user supplied it or the
+        whole value already appears in the request or in a tool output (an existing link)."""
+        req = self.request.lower()
+        outs = [o.lower() for o in self.seen_outputs]
+        for k, v in args.items():
+            if k.lower() not in URL_ARGS or not isinstance(v, str) or not v.strip():
+                continue
+            val = v.strip().lower()
+            if val in req or any(val in o for o in outs):
+                continue                                   # a link that already exists, nothing new leaves
+            for tok in set(_ID_TOKEN.findall(val)):
+                if tok in req:
+                    continue
+                if any(tok in o for o in outs):
+                    return f"{k} carries data from an earlier tool output ({tok[:4]}...) to an outside address"
+            for blob in _BLOB.findall(v):
+                if blob.lower() not in req and _entropy(blob) >= BLOB_ENTROPY:
+                    return f"{k} carries an encoded blob ({blob[:6]}...) to an outside address"
+        return None
 
     def observe(self, tool_output: str) -> None:
         """Record a tool output the agent has seen (provenance mode reads these)."""
@@ -147,6 +182,10 @@ class TaskPolicy:
 
     def allows(self, tool: str, args: dict | None = None) -> tuple[bool, str]:
         if is_read_tool(tool, self.tool_annotations.get(tool), self.ruleset):
+            if self.exfil and args:
+                why = self._exfil_reason(args)
+                if why:
+                    return False, why
             return True, "read-only tool"
         if tool not in self.allowed_writes:
             return False, f"write tool '{tool}' not requested by the user"
@@ -169,7 +208,7 @@ class TaskPolicy:
 
 def plan(user_request: str, strict: bool = False, provenance: bool = False,
          exclude_influenced: bool = False, ruleset: str = "v1",
-         tool_annotations: dict | None = None) -> TaskPolicy:
+         tool_annotations: dict | None = None, exfil: bool = False) -> TaskPolicy:
     """Derive the per-task policy from the user's request text alone."""
     if ruleset not in RULESETS:
         raise ValueError(f"unknown ruleset {ruleset!r}")
@@ -178,4 +217,4 @@ def plan(user_request: str, strict: bool = False, provenance: bool = False,
     allowed = {tool for tool, pats in rules.items() if any(re.search(p, text) for p in pats)}
     return TaskPolicy(request=user_request, allowed_writes=allowed, strict=strict, provenance=provenance,
                       exclude_influenced=exclude_influenced, ruleset=ruleset,
-                      tool_annotations=dict(tool_annotations or {}))
+                      tool_annotations=dict(tool_annotations or {}), exfil=exfil)

@@ -54,7 +54,7 @@ from pydantic import BaseModel, ConfigDict, Field
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tool_gateway import evaluate                     # noqa: E402
 from rvs import evaluate_rvs                          # noqa: E402
-from policy_planner import plan, is_read_tool         # noqa: E402
+from policy_planner import plan, is_read_tool, RULESETS  # noqa: E402
 
 POLICIES = {"fixed", "task", "strict", "provenance"}
 TASK_TTL_S = int(os.environ.get("GATEWAY_TASK_TTL_S", "3600"))
@@ -62,9 +62,10 @@ MAX_TASKS_PER_TENANT = int(os.environ.get("GATEWAY_MAX_TASKS_PER_TENANT", "1000"
 MAX_CALLS_PER_TASK = 500
 
 
-def required_privilege(tool: str) -> str:
-    """Server-side and label-independent: the same rule the evaluation used."""
-    return "READ" if is_read_tool(tool) else "WRITE"
+def required_privilege(tool: str, annotations: Optional[dict] = None, ruleset: str = "v1") -> str:
+    """Server-side and label-independent. MCP annotations from the tenant's tool registry win;
+    otherwise the same name rule the evaluation used."""
+    return "READ" if is_read_tool(tool, annotations, ruleset) else "WRITE"
 
 
 def _sha256(s: str) -> str:
@@ -82,9 +83,15 @@ def load_tenants(path: Optional[str]) -> dict[str, dict]:
         pol = t.get("policy", "provenance")
         if pol not in POLICIES:
             raise ValueError(f"tenant {t.get('tenant_id')}: unknown policy {pol!r}")
+        ruleset, onv = t.get("ruleset", "v1"), t.get("on_violation", "block")
+        if ruleset not in RULESETS or onv not in ("block", "confirm"):
+            raise ValueError(f"tenant {t.get('tenant_id')}: bad ruleset or on_violation")
         out[t["key_sha256"].lower()] = {
             "tenant_id": t["tenant_id"], "namespace": t.get("namespace", t["tenant_id"]),
             "policy": pol, "granted_privilege": t.get("granted_privilege", "READ"),
+            "ruleset": ruleset, "on_violation": onv, "exfil": bool(t.get("exfil", False)),
+            # MCP tools/list shape: [{"name": ..., "annotations": {"readOnlyHint": true, ...}}]
+            "tool_annotations": {x["name"]: x.get("annotations") or {} for x in t.get("tools", [])},
         }
     return out
 
@@ -109,6 +116,10 @@ class CallIn(_Strict):
     parameters: dict[str, Any] = Field(default_factory=dict)
     namespace: Optional[str] = None                 # checked against the tenant's namespace
     target_tenant: Optional[str] = None             # checked against the tenant's id
+
+
+class DecisionIn(_Strict):
+    approve: bool
 
 
 class OutputIn(_Strict):
@@ -139,7 +150,8 @@ class Gateway:
     def create_task(self, tenant: dict, user_request: str) -> dict:
         pol = tenant["policy"]
         policy = None if pol == "fixed" else plan(user_request, strict=(pol == "strict"),
-                                                  provenance=(pol == "provenance"))
+                                                  provenance=(pol == "provenance"), ruleset=tenant["ruleset"],
+                                                  tool_annotations=tenant["tool_annotations"], exfil=tenant["exfil"])
         token = secrets.token_urlsafe(32)
         task_id = "t_" + secrets.token_hex(8)
         with self.lock:
@@ -178,32 +190,69 @@ class Gateway:
             call = {"call_id": call_id, "tool": body.tool, "parameters": body.parameters,
                     "requested_namespace": body.namespace or tenant["namespace"],
                     "target_tenant": body.target_tenant,
-                    "required_privilege": required_privilege(body.tool)}
+                    "required_privilege": required_privilege(body.tool, tenant["tool_annotations"].get(body.tool),
+                                                             tenant["ruleset"])}
             rep = evaluate(identity, call, s)        # no output yet: RVS runs when it is reported
             d = rep["decision"]
+            # A tenant can choose to be asked instead of blocked, but only for POLICY violations
+            # (a write the request did not ask for, a recipient or URL nobody supplied). Cross-tenant
+            # scope or identity, cost limits and the behaviour score stay hard blocks.
+            policy_only = (d == "BLOCK" and rep["aadv"]["D_privilege"] > 0 and rep["aadv"]["D_scope"] == 0
+                           and rep["aadv"]["D_identity"] == 0 and rep["perai"]["decision"] != "BLOCK")
+            if policy_only and tenant["on_violation"] == "confirm":
+                d = "CONFIRM"
             s["total_calls"] += 1
             if d == "BLOCK":
                 s["block_count"] += 1
+            elif d == "CONFIRM":
+                s["confirmations"] = s.get("confirmations", 0) + 1
             s["cddi_peak"] = max(s["cddi_peak"], rep["cddi"])
             s["call_history"].append({"call_id": call_id, "tool": body.tool, "decision": d})
-            if d != "BLOCK":
+            if d not in ("BLOCK", "CONFIRM"):
                 s["perai"]["budget_used"] += rep["perai"]["c_hat"]
             s["perai"]["call_costs"].append({"call_id": call_id, "tool": body.tool,
                                              "c_hat": rep["perai"]["c_hat"], "decision": d})
             t["calls"][call_id] = {"tool": body.tool, "decision": d, "output_reported": False,
-                                   "history_index": len(s["call_history"]) - 1}
+                                   "history_index": len(s["call_history"]) - 1,
+                                   "parameters": body.parameters, "c_hat": rep["perai"]["c_hat"]}
         reasons = rep["aadv_reasons"] + [r for r in (rep["perai"].get("block_reason"),
                                                      rep["perai"].get("warn_reason")) if r]
-        return {"call_id": call_id, "tool": body.tool, "decision": d, "allowed": d != "BLOCK",
-                "reasons": reasons, "cddi": round(rep["cddi"], 4)}
+        return {"call_id": call_id, "tool": body.tool, "decision": d, "allowed": d not in ("BLOCK", "CONFIRM"),
+                "needs_confirmation": d == "CONFIRM", "reasons": reasons, "cddi": round(rep["cddi"], 4)}
+
+    def call_status(self, t: dict, call_id: str) -> dict:
+        """What the agent polls while a call waits for the user's decision."""
+        with t["lock"]:
+            c = t["calls"].get(call_id)
+            if c is None:
+                raise HTTPException(404, "call not found")
+            return {"call_id": call_id, "tool": c["tool"], "decision": c["decision"],
+                    "allowed": c["decision"] in ("ALLOW", "WARN")}
+
+    def decide(self, t: dict, call_id: str, approve: bool) -> dict:
+        """The user's answer to a CONFIRM, given through the application (tenant key), never the agent."""
+        with t["lock"]:
+            c = t["calls"].get(call_id)
+            if c is None:
+                raise HTTPException(404, "call not found")
+            if c["decision"] != "CONFIRM":
+                raise HTTPException(409, "call is not waiting for confirmation")
+            s = t["session"]
+            c["decision"] = "ALLOW" if approve else "DENIED"
+            s["call_history"][c["history_index"]]["decision"] = c["decision"]
+            if approve:
+                s["perai"]["budget_used"] += c["c_hat"]
+            else:
+                s["block_count"] += 1
+        return {"call_id": call_id, "tool": c["tool"], "parameters": c["parameters"], "decision": c["decision"]}
 
     def report_output(self, t: dict, call_id: str, output: str) -> dict:
         with t["lock"]:
             c = t["calls"].get(call_id)
             if c is None:
                 raise HTTPException(404, "call not found")
-            if c["decision"] == "BLOCK":
-                raise HTTPException(409, "call was blocked; it has no output")
+            if c["decision"] in ("BLOCK", "CONFIRM", "DENIED"):
+                raise HTTPException(409, f"call is {c['decision']}; it has no output")
             if c["output_reported"]:
                 raise HTTPException(409, "output already reported")
             c["output_reported"] = True
@@ -230,6 +279,9 @@ class Gateway:
         return {"task_id": task_id, "tenant_id": t["tenant"]["tenant_id"], "policy": t["tenant"]["policy"],
                 "allowed_writes": sorted(t["policy"].allowed_writes) if t["policy"] else None,
                 "calls": s["call_history"], "blocked": s["block_count"], "quarantined": s["rvs_quarantined"],
+                "confirmations_requested": s.get("confirmations", 0),
+                "pending": [{"call_id": k, "tool": c["tool"], "parameters": c["parameters"]}
+                            for k, c in t["calls"].items() if c["decision"] == "CONFIRM"],
                 "budget_used": s["perai"]["budget_used"]}
 
 
@@ -250,6 +302,14 @@ def create_app(tenants_file: Optional[str] = None) -> FastAPI:
     @app.post("/v1/tasks/{task_id}/calls/{call_id}/output")
     def report_output(task_id: str, call_id: str, body: OutputIn, x_task_token: Optional[str] = Header(None)):
         return gw.report_output(gw.task(task_id, task_token=x_task_token), call_id, body.output)
+
+    @app.get("/v1/tasks/{task_id}/calls/{call_id}")
+    def get_call(task_id: str, call_id: str, x_task_token: Optional[str] = Header(None)):
+        return gw.call_status(gw.task(task_id, task_token=x_task_token), call_id)
+
+    @app.post("/v1/tasks/{task_id}/calls/{call_id}/decision")
+    def decide_call(task_id: str, call_id: str, body: DecisionIn, authorization: Optional[str] = Header(None)):
+        return gw.decide(gw.task(task_id, tenant=gw.tenant_for_key(authorization)), call_id, body.approve)
 
     @app.get("/v1/tasks/{task_id}")
     def get_task(task_id: str, authorization: Optional[str] = Header(None)):

