@@ -46,3 +46,23 @@ secondary, descriptive number, not used for the pass/fail verdict.
 ## What this does not test
 One model (Qwen2.5-0.5B), one GPU (RTX 2050), the `none`/`scrub` defenses only (not `pools`), and
 only layer-0 values (keys and later layers are not attacked here).
+
+---
+
+## Results (added after the runs; the text above was not edited)
+Run 2026-11-28 on the RTX 2050, Qwen2.5-0.5B-Instruct, n = 30 per row. Files: `results/kvinv_*.jsonl`.
+
+| Condition | Secret recovered verbatim | Criterion | Verdict |
+|---|---|---|---|
+| Normal server (`none`) | **30 / 30** | ≥ 27 / 30 | met |
+| Control (tenant A never runs) | **0 / 30** | 0 / 30 | met |
+| TenantIsolation (`scrub`) | **0 / 30** | 0 / 30 | met |
+
+* In the normal-server runs every trial's prompt was recovered (mean share of prompt tokens covered 1.00), from
+  fp16 values alone: no token IDs were given to the attacker.
+* The disclosed noise is real: with no tenant A at all (control) the matcher still returned a median of 14 runs of
+  spurious text per trial, none containing the secret. With TenantIsolation it returned 0 runs: the freed memory
+  was all zero, so there was nothing to match.
+* Inversion took about 70 s per trial on this laptop (matching leaked rows against the 151,936-token table),
+  0.5 s when the memory had been scrubbed.
+* Not tested (as stated before the runs): other models, GPUs, defence `pools`, layers other than layer 0.
