@@ -94,7 +94,9 @@ python validate_scanner.py                 # scanner positive/negative controls;
 python test_pattern_fastpath.py            # pattern generator equivalence (Amendment 003)
 python run_matrix.py --n-trials 30         # cross-process matrix (Linux + NVIDIA GPU)
 python task4_allocator_multitenant.py --n-trials 30
-python analyze.py                          # statistics, figures, aggregated_stats.json
+python analyze.py                          # statistics, figures, aggregated_stats.json (October files)
+# REPORT.md and COMPREHENSIVE_EXPERIMENT_RESULTS.md carry hand edits; analyze.py leaves them
+# alone unless you pass --write-reports, which overwrites both.
 ```
 
 Gateway, label-blind AgentDojo evaluation (needs the AgentDojo run traces; the clone command is in the script's docstring):

@@ -2,7 +2,7 @@
 
 **Run ID:** `matrix_20261005T083343Z`  
 **Device:** NVIDIA Tesla T4 (Turing TU104, 15,360 MiB VRAM)  
-**Driver:** 595.91.07 (CUDA 13.2 capability, PyTorch CUDA 12.4 runtime) | **Kernel:** 6.8.0-1017-aws  
+**Driver:** 595.91.07 (CUDA 13.2 capability, PyTorch CUDA 12.4 runtime) | **Kernel:** 6.8.0-1066-aws  
 **Audit Protocol:** Tasks 1–6 Compliance Verification (Amendments 001 & 002)
 
 ---

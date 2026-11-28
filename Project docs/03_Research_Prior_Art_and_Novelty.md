@@ -19,7 +19,7 @@ NVIDIA's own CUDA documentation confirms that `cudaMalloc()` does not clear/zero
 "Not zeroed on allocation" does not by itself mean "readable by another tenant". Our pre-registered study (`experiments/t4-remanence/REPORT.md`; Tesla T4, driver 595.91.07) separates the two:
 1. **Across processes the boundary holds.** 0 exact pattern matches in 420 valid trials (clean exit, SIGKILL, context leak, delays, sizes, two back-ends, concurrent victim). Over the 90 guaranteed-overlap trials the leak probability is ≤ 3.3% (95%). The driver returns zeroed pages to a new process.
 2. **Inside a process the boundary does not exist.** Raw CUDA reuse (`same_process_reuse`) and PyTorch's caching allocator both return the previous owner's data intact (LR = 1.000; 150/150 two-tenant reuse trials).
-3. **Implication:** the meaningful perimeter is the process. Multi-tenant inference servers that serve many users from one process (vLLM, TGI, Triton and similar) are inside it. Whether their KV-cache management exposes stale data to another user is open and untested here.
+3. **Implication:** the meaningful perimeter is the process. Multi-tenant inference servers that serve many users from one process (vLLM, TGI, Triton and similar) are inside it. We tested two serving paths. In a HuggingFace serving loop, code inside the server process read the previous tenant's prompt (30/30). In vLLM 0.6.3, part of the previous tenant's KV data survived the next tenant's request (30/30), and a shared prefix cache leaked which document another tenant used through timing (30/30). Reading another user's data through an ordinary vLLM API request was not shown; the timing channel is the one remote-client result. TGI, Triton and newer vLLM engines are untested.
 
 ### 2.2 CVE-2025-23266 — "NVIDIAScape"
 - **What it is:** A critical container-escape vulnerability in the NVIDIA Container Toolkit.
@@ -84,7 +84,7 @@ Several named, published frameworks already address runtime enforcement for AI a
 
 ### 3.6 Agent-security benchmarks used
 - **AgentDojo** (ETH Zürich SPY Lab): suites of realistic agent tasks (banking, Slack, travel, workspace) with injected tool outputs. Each run records whether the injection goal was achieved (`security`). We use its published gpt-4o traces at commit `089ed468`.
-- **InjecAgent:** injection test cases for tool-using agents. It contains attack cases only, so a detector's false-positive rate and ROC-AUC cannot be measured on it alone. Earlier results on it are withdrawn (see `evaluation/EVALUATION_VALIDITY_AUDIT.md`).
+- **InjecAgent:** injection test cases for tool-using agents. It contains attack cases only, so a detector's false-positive rate and ROC-AUC cannot be measured on it alone. Earlier results on it are withdrawn (see `evaluation/EVALUATION_VALIDITY_AUDIT.md`). A later run with the rules unchanged (method fixed beforehand) is reported in `gateway/README.md`.
 
 ---
 
@@ -100,14 +100,14 @@ Several named, published frameworks already address runtime enforcement for AI a
 
 1. **A pre-registered measurement of the GPU memory isolation boundary for multi-tenant inference on commodity, non-MIG hardware.** On a Tesla T4 (driver 595.91.07) we bound cross-process leakage at ≤ 3.3% (0 of 90 guaranteed-overlap trials; 0 of 420 overall) with controls and amendments recorded. We show by contrast that a framework allocator inside one process returns 100% of one tenant's freed data to the next (150/150). The contribution is locating the boundary (process, not pod or GPU) together with the statistical treatment of probe overlap (fixed-size probes are weak evidence; only full-VRAM probes bound the rate).
 
-2. **Redirecting the mitigation target.** The project's own original premise (scrub VRAM on pod exit) is a mitigation without a measurable threat on the tested stack. The measurable exposure is inside shared serving processes, where allocator caches must be tenant-scoped or scrubbed. We identify this target; building and benchmarking the mitigation is future work.
+2. **Redirecting the mitigation target.** The project's own original premise (scrub VRAM on pod exit) is a mitigation without a measurable threat on the tested stack. The measurable exposure is inside shared serving processes, where allocator caches must be tenant-scoped or scrubbed. We identify this target and build and measure mitigations for it: scrub on tenant switch (`TenantIsolation`: 0/30 leaks, ~1.4 ms per request), per-tenant allocator pools, a block-manager scrub hook for vLLM, and a per-tenant salt for vLLM's prefix cache. Clearing memory is a known technique; the claim is the measurement of where it is needed, what it costs, and where it does not help (a static KV cache keeps data in live memory).
 
-3. **An audited, label-blind evaluation of a policy-based agent gateway.** We document how earlier evaluations leaked labels (synthetic attacks built from the detector's own rules; a privilege field set from the label) and report the corrected AgentDojo result: no detection of injection presence (ROC-AUC 0.515); 91% of successful attacks blocked at a 56% benign block rate. This is a negative result that argues for per-task tool policies over fixed grants.
+3. **An audited, label-blind evaluation of a policy-based agent gateway.** We document how earlier evaluations leaked labels (synthetic attacks built from the detector's own rules; a privilege field set from the label) and report the corrected AgentDojo result: no detection of injection presence (ROC-AUC 0.515); 91% of successful attacks blocked at a 56% benign block rate. This negative result led to a per-task tool policy with argument provenance (86.2% / 16.5%; 70.1% blocked against a simulated adaptive attacker). A second rule version met criteria fixed beforehand on traces from three other agents (`gateway/README.md`).
 
 ---
 
 ## 5. Publication Pathways (honest assessment)
 
 - **Achieved:** capstone report, replication package (raw logs, pre-registration and amendments, analysis and test scripts).
-- **Realistic target:** an arXiv preprint and a workshop or student-track submission. The strongest framing is a short measurement paper on the process boundary. It is stronger if Task 4B is completed (the in-process result alone shows stale data is *present*, not that it is *exposed* through a serving API).
-- **What reviewers will ask:** single formal platform (T4), two configurations pending rerun, no serving-engine test, and a gateway whose evaluation is now a negative result. These are stated up front in `THREAT_MODEL.md` §4.
+- **Realistic target:** an arXiv preprint and a workshop or student-track submission. The strongest framing is a short measurement paper on the process boundary, supported by the serving-loop and vLLM results (draft: `paper/draft.md`).
+- **What reviewers will ask:** a single formal cross-process platform (T4), one small model in the serving-loop test, an older vLLM version, an in-process attacker that must already run code inside the server, and a gateway evaluated on replayed traces rather than a live model. See `THREAT_MODEL.md` §4.

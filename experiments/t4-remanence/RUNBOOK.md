@@ -323,11 +323,11 @@ source ~/remanence-venv/bin/activate
 
 pip install matplotlib scipy  # if not already installed
 
-python analyze.py \
-    --results-dir results/raw \
-    --out-dir figures \
-    --report REPORT.md \
-    --print-table
+# Recomputes statistics and figures from the October 2026 files named in the script.
+# For a new run, change those file names in analyze.py first.
+# REPORT.md and COMPREHENSIVE_EXPERIMENT_RESULTS.md were edited by hand; they are
+# only overwritten if you add --write-reports.
+python analyze.py
 
 # View the report:
 cat REPORT.md
@@ -405,7 +405,7 @@ which nvidia-smi || sudo apt-get install -y nvidia-utils-535
 | `vllm_canary/run_canary.py` | Step 4: vLLM realistic workload test |
 | `k8s/` | Step 5: Kubernetes manifests and script |
 | `analyze.py` | Step 6: analysis + report generation |
-| `REPORT.md` | Auto-generated report (updated by analyze.py) |
+| `REPORT.md` | Report: generated, then edited by hand (`analyze.py --write-reports` overwrites it) |
 | `results/raw/` | Raw JSONL trial records |
 | `figures/` | Generated figures |
 | `requirements.txt` | Python dependencies |

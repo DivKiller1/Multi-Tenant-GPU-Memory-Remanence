@@ -114,7 +114,7 @@ Earlier results were produced in three ways that leaked labels (details: `evalua
 All blocks come from the privilege rule; RVS and PERAI never fired.
 
 ### 3.3 Scoping note
-The gateway follows established patterns (NeMo Guardrails, MI9, AgentSpec, and others; see Doc 03) and is not claimed as novel. Its evaluation is reported as a negative result: fixed privilege grants are too coarse, and per-task tool policies are needed.
+The gateway follows established patterns (NeMo Guardrails, MI9, AgentSpec, and others; see Doc 03) and is not claimed as novel. Fixed privilege grants proved too coarse (a negative result). The follow-up, a per-task tool policy with argument provenance, blocks 86.2% of successful AgentDojo attacks at 16.5% of benign tasks and runs as an HTTP service (`gateway/service.py`). Method, held-out results and limits: `gateway/README.md`.
 
 ---
 
@@ -126,7 +126,7 @@ The gateway follows established patterns (NeMo Guardrails, MI9, AgentSpec, and o
 | GPU memory access | CuPy (`cuMemAlloc`), PyTorch 2.x (CUDA 12.4) | Implemented |
 | Experiment harness | Python: `remlib/`, `victim.py`, `probe.py`, `run_matrix.py`, `task4_allocator_multitenant.py` | Executed |
 | Analysis | `analyze.py` (Wilson CI, Rule of Three, figures) | Executed |
-| Gateway | Python stdlib (`gateway/`) | Implemented |
+| Gateway | Python (`gateway/`); FastAPI service | Implemented |
 | Real-workload serving | vLLM on RTX 4090 (TinyLlama, Zephyr-7B; ShareGPT traffic) | Executed |
 | External benchmark | AgentDojo traces, commit 089ed468 | Executed (label-blind) |
 | Orchestration | k3s + NVIDIA device plugin (time-slicing) manifests in `experiments/t4-remanence/k8s/`, `deployment/` | Written; not used for the reported results |

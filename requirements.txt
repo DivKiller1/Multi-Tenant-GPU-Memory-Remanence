@@ -1,3 +1,34 @@
-# Phase 1 bare-metal dependencies only.
-# No orchestration, no serving, no DB. Phase 2+ deps added when phases activate.
-torch
+# Dependencies for the whole repository, grouped by what you want to run.
+# Python 3.10+ (the laptop runs used 3.12).
+#
+#   python -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
+#   pip install -r requirements.txt
+#
+# This covers the gateway, the evaluation scripts and the in-process GPU tests.
+# The cross-process study has its own file (it also needs CuPy):
+#   pip install -r experiments/t4-remanence/requirements.txt
+
+# ── Gateway service, demo and tests (no GPU needed) ─────────────────────────
+fastapi
+uvicorn
+pydantic>=2
+
+# ── Statistics, evaluation and figures ──────────────────────────────────────
+numpy
+scipy
+matplotlib
+pandas
+scikit-learn
+
+# ── In-process tests: experiments/inprocess_isolation (NVIDIA GPU needed) ───
+# Install a CUDA build of torch; the laptop runs used 2.6.0+cu124:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu124
+torch>=2.6
+transformers
+accelerate
+locust            # load test only (run_load.sh)
+
+# ── Optional, install separately when needed ────────────────────────────────
+# vllm==0.6.3     # vllm_*.py: Linux + datacenter GPU (the T4 runs used 0.6.3)
+# kubernetes      # crossplane/ prototype only
+# requests        # crossplane/ and the vLLM canary
