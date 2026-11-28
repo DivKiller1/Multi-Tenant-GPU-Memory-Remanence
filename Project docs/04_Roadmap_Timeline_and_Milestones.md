@@ -81,6 +81,7 @@ Two-semester capstone: a measurement study of GPU memory isolation between AI-in
 | Nov 27 | In-process fixes, vLLM tests, per-task gateway policies, prefix-cache timing channel | See Doc 02 §2.7 |
 | Nov 27 | CUDA MPS rerun (driver 595.112.07, Amendment 004) | 90/90 valid, 0 matches |
 | Nov 28 | Gateway HTTP service with server-side identity; live demo; adaptive-attacker test; InjecAgent | Service reproduces 86.2% / 16.5%; provenance 70.1% under adaptive attack |
+| Nov 28 | KV-cache prompt recovery, fill-on-empty defence, live-memory probe (all pre-registered) | Prompt rebuilt 30/30; fill stops one door only; static cache leaks unless reset at request end |
 
 ## 8. Status of Success Criteria
 

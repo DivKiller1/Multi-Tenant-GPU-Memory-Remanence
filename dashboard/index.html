@@ -176,6 +176,55 @@
       </div>
       <p class="muted">30 trials each, 10 candidates (chance = 3 of 30), about 530-token prompts, medians. Tesla T4, vLLM 0.6.3.</p>
     </div>
+    <div class="card" id="kvinv-card">
+      <h3>The leaked KV data is enough to rebuild the prompt</h3>
+      <p>An attacker with no token IDs matches the leaked 16-bit values against a table of every vocabulary token's layer-0 value vector, computed from the public model weights, and decodes the result. The matcher also returns spurious text from noise, so success means the secret itself appears.</p>
+      <div class="scroll">
+        <table id="kvinv-table" data-source="kv_inversion" data-row-key="condition,defense">
+          <thead><tr>
+            <th data-field="condition">Condition</th>
+            <th data-field="defense">Defence</th>
+            <th class="num" data-field="recovered">Secret recovered</th>
+            <th class="num" data-field="noise_runs_median">Noise fragments per trial</th>
+          </tr></thead>
+          <tbody data-draw="kvinvRows"></tbody>
+        </table>
+      </div>
+      <p class="muted">30 trials each, Qwen2.5-0.5B on an RTX 2050. Pass criteria were committed before the runs. With TenantIsolation the freed memory is all zero, so nothing matches.</p>
+    </div>
+    <div class="card" id="fill-card">
+      <h3>PyTorch's built-in fill-on-empty stops one door, not the other</h3>
+      <p>With deterministic mode on, <code>torch.empty</code> returns filled memory instead of stale memory. A plugin that takes memory straight from the caching allocator is not covered. TenantIsolation clears the freed blocks themselves and stops both.</p>
+      <div class="scroll">
+        <table id="fill-table" data-source="fill_raw" data-row-key="defense,reader">
+          <thead><tr>
+            <th data-field="defense">Defence</th>
+            <th data-field="reader">Plugin reads via</th>
+            <th class="num" data-field="recovered">Secret recovered</th>
+            <th class="num" data-field="b_identical">Tenant B's output unchanged</th>
+            <th class="num" data-field="request_ms">Request time</th>
+          </tr></thead>
+          <tbody data-draw="fillRows"></tbody>
+        </table>
+      </div>
+      <p class="muted">30 trials each. Request times are means over runs made alone on the GPU (the fill run with the torch.empty reader has a larger spread and may include a short overlap with another job). Pre-registered hypotheses H1 and H2 both held.</p>
+    </div>
+    <div class="card" id="live-card">
+      <h3>Memory that is still allocated between two tenants' requests</h3>
+      <p>TenantIsolation clears freed memory. A server that keeps a pre-allocated cache alive and resets it only when the next request starts leaves the previous tenant's KV data in live memory; nothing is freed, so scrub-on-free cannot help. Clearing the cache at the end of the request closes it.</p>
+      <div class="scroll">
+        <table id="live-table" data-source="live_buffers" data-row-key="mode,condition,defense">
+          <thead><tr>
+            <th data-field="mode">Server setup</th>
+            <th data-field="condition">Case</th>
+            <th data-field="defense">Defence</th>
+            <th class="num" data-field="found">Tenant data found in live memory</th>
+          </tr></thead>
+          <tbody data-draw="liveRows"></tbody>
+        </table>
+      </div>
+      <p class="muted">30 trials each. A probe lists every allocated block that is not model weights (via the allocator's own snapshot) and searches it for tenant A's data. The static-cache controls are close to trivial. This shows persistence, not that a given server lets an attacker reach it.</p>
+    </div>
   </section>
 
   <section id="cost">
@@ -448,6 +497,17 @@
   tableRows('prefixRows', 'vllm_prefix', [
     ['defense'], ['attacker_correct', (v, r) => `${v} of ${r.trials}`, 'num'],
     ['true_ms', gi.fmtMs, 'num'], ['decoy_ms', gi.fmtMs, 'num'], ['own_repeat_ms', gi.fmtMs, 'num'],
+  ]);
+  tableRows('kvinvRows', 'kv_inversion', [
+    ['condition'], ['defense'], ['recovered', (v, r) => `${v} of ${r.trials}`, 'num'], ['noise_runs_median', d3.format(',.0f'), 'num'],
+  ]);
+  tableRows('fillRows', 'fill_raw', [
+    ['defense'], ['reader'], ['recovered', (v, r) => `${v} of ${r.trials}`, 'num'],
+    ['b_identical', (v, r) => `${v} of ${r.trials}`, 'num'],
+    ['request_ms', (v, r) => `${d3.format(',.0f')(v)} ± ${d3.format(',.0f')(r.request_sd_ms)} ms`, 'num'],
+  ]);
+  tableRows('liveRows', 'live_buffers', [
+    ['mode'], ['condition'], ['defense'], ['found', (v, r) => `${v} of ${r.trials}`, 'num'],
   ]);
   tableRows('poolRows', 'pools_memory', [
     ['defense'], ['tenants', gi.fmtInt, 'num'], ['reserved_mib', d3.format(',.0f'), 'num'], ['request_ms', gi.fmtMs, 'num'],
