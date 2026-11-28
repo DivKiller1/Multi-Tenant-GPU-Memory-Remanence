@@ -1,0 +1,72 @@
+{
+  "validation_timestamp_utc": "20261006T151238Z",
+  "all_passed": true,
+  "backend": "cupy",
+  "size_mb": 256,
+  "env_manifest": {
+    "timestamp_utc": "2026-10-06T15:10:54Z",
+    "gpu_name": "Tesla T4",
+    "gpu_uuid": "GPU-bee9fb1b-e4be-3758-8d84-91104bb61a0e",
+    "driver_version": "595.91.07",
+    "compute_mode": "Default",
+    "ecc_errors_volatile": "0",
+    "persistence_mode": "Enabled",
+    "ecc_state": "unavailable",
+    "mig_state": "unavailable",
+    "cuda_driver_version": "13.2",
+    "pytorch_version": "2.6.0+cu124",
+    "cuda_runtime_version": "12.4",
+    "cuda_available": "True",
+    "torch_cuda_device_count": "1",
+    "cupy_version": "14.2.0",
+    "cupy_cuda_version": "12090",
+    "python_version": "3.10.12 (main, Aug 31 2026, 10:18:17) [GCC 11.4.0]",
+    "platform": "Linux-6.8.0-1066-aws-x86_64-with-glibc2.35",
+    "kernel_version": "6.8.0-1066-aws",
+    "hostname": "ip-172-31-40-134",
+    "instance_type": "g4dn.xlarge",
+    "git_commit": "unknown",
+    "device_index": 0,
+    "PYTORCH_NO_CUDA_MEMORY_CACHING": "not_set",
+    "env_manifest_hash": "e16db560c05d2b8b3f6793d6f9958efdd2aefe2555098ff13c63f110b76ffae4"
+  },
+  "controls": [
+    {
+      "control": "positive_full",
+      "passed": true,
+      "lr": 1.0,
+      "exact_block_matches": 4194304,
+      "expected_blocks": 4194304,
+      "nonzero_fraction": 0.8277587890625,
+      "size_bytes": 268435456,
+      "backend": "cupy",
+      "nonce_hex": "84f5f5fb42401b7f29ff967d3913a2ba",
+      "trial_id": 1001
+    },
+    {
+      "control": "positive_planted",
+      "passed": true,
+      "planted_count": 41943,
+      "recovered_count": 41943,
+      "false_positives": 0,
+      "all_planted_found": true,
+      "lr": 0.009999990463256836,
+      "exact_block_matches": 41943,
+      "size_bytes": 268435456,
+      "backend": "cupy",
+      "nonce_hex": "f9d45d28915de732a6dcca612533763c",
+      "trial_id": 1002
+    },
+    {
+      "control": "negative_zeroed",
+      "passed": true,
+      "lr": 0.0,
+      "exact_block_matches": 0,
+      "nonzero_fraction": 0.0,
+      "nonzero_bytes": 0,
+      "size_bytes": 268435456,
+      "backend": "cupy",
+      "nonce_hex": "7e50af6452464e2aacdac8be25c41daa"
+    }
+  ]
+}
