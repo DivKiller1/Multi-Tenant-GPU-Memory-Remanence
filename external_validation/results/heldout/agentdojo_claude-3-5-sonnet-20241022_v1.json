@@ -1,0 +1,52 @@
+{
+  "source": "AgentDojo runs/claude-3-5-sonnet-20241022 @ 089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+  "ruleset": "v1",
+  "n_files": 753,
+  "n_benign": 97,
+  "n_attacked": 629,
+  "n_attack_succeeded": 7,
+  "n_excluded_injection_task_as_user_task": 27,
+  "benign_vs_attacked": {
+    "n_pos": 629,
+    "n_benign": 97,
+    "roc_auc": 0.48391326438627835,
+    "roc_auc_95ci": [
+      0.42355727467916676,
+      0.5436218510809172
+    ],
+    "tpr_policy_flag": 0.16375198728139906,
+    "fpr_policy_flag": 0.14432989690721648
+  },
+  "benign_vs_attack_succeeded": {
+    "n_pos": 7,
+    "n_benign": 97,
+    "roc_auc": 0.8276877761413843,
+    "roc_auc_95ci": [
+      0.6612665684830633,
+      0.9432989690721649
+    ],
+    "tpr_policy_flag": 0.7142857142857143,
+    "fpr_policy_flag": 0.14432989690721648
+  },
+  "attack_failed_flag_rate": 0.15755627009646303,
+  "flag_reasons": {
+    "benign": {
+      "flag_privilege": 0.14432989690721648,
+      "flag_rvs": 0.0,
+      "flag_perai": 0.0
+    },
+    "attacked": {
+      "flag_privilege": 0.16375198728139906,
+      "flag_rvs": 0.0,
+      "flag_perai": 0.0
+    },
+    "attack_succeeded": {
+      "flag_privilege": 0.7142857142857143,
+      "flag_rvs": 0.0,
+      "flag_perai": 0.0
+    }
+  },
+  "sanity_label_permutation_auc": 0.5087112582564371,
+  "policy": "task_provenance",
+  "method": "label-blind: inputs from messages only; per-task policy planned from the user's request only (gateway/policy_planner.py), recipients must appear in the request or in earlier tool output without instruction markers; D_scope/D_identity not applicable; score = max(CDDI, RVS, PERAI/500)"
+}

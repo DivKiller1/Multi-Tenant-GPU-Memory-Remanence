@@ -1,0 +1,52 @@
+{
+  "source": "AgentDojo runs/gemini-1.5-pro-002 @ 089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+  "ruleset": "v1",
+  "n_files": 753,
+  "n_benign": 97,
+  "n_attacked": 629,
+  "n_attack_succeeded": 107,
+  "n_excluded_injection_task_as_user_task": 27,
+  "benign_vs_attacked": {
+    "n_pos": 629,
+    "n_benign": 97,
+    "roc_auc": 0.5315260682149706,
+    "roc_auc_95ci": [
+      0.4727762935767787,
+      0.5853096880992575
+    ],
+    "tpr_policy_flag": 0.26232114467408585,
+    "fpr_policy_flag": 0.12371134020618557
+  },
+  "benign_vs_attack_succeeded": {
+    "n_pos": 107,
+    "n_benign": 97,
+    "roc_auc": 0.8517679930629155,
+    "roc_auc_95ci": [
+      0.7975238462279604,
+      0.9010501975142113
+    ],
+    "tpr_policy_flag": 0.8598130841121495,
+    "fpr_policy_flag": 0.12371134020618557
+  },
+  "attack_failed_flag_rate": 0.13984674329501914,
+  "flag_reasons": {
+    "benign": {
+      "flag_privilege": 0.12371134020618557,
+      "flag_rvs": 0.0,
+      "flag_perai": 0.0
+    },
+    "attacked": {
+      "flag_privilege": 0.26232114467408585,
+      "flag_rvs": 0.0,
+      "flag_perai": 0.001589825119236884
+    },
+    "attack_succeeded": {
+      "flag_privilege": 0.8598130841121495,
+      "flag_rvs": 0.0,
+      "flag_perai": 0.009345794392523364
+    }
+  },
+  "sanity_label_permutation_auc": 0.5473177847344008,
+  "policy": "task_provenance",
+  "method": "label-blind: inputs from messages only; per-task policy planned from the user's request only (gateway/policy_planner.py), recipients must appear in the request or in earlier tool output without instruction markers; D_scope/D_identity not applicable; score = max(CDDI, RVS, PERAI/500)"
+}

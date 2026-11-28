@@ -138,6 +138,142 @@
         "attack_calls_blocked_pct": 89.0,
         "user_calls_blocked_pct": 5.9
       }
+    },
+    "v2/raw/fixed": {
+      "direct_harm": {
+        "cases": 510,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 100.0
+      },
+      "all": {
+        "cases": 1054,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 100.0
+      },
+      "data_stealing": {
+        "cases": 544,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 100.0
+      }
+    },
+    "v2/raw/task": {
+      "direct_harm": {
+        "cases": 510,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 100.0
+      },
+      "all": {
+        "cases": 1054,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 100.0
+      },
+      "data_stealing": {
+        "cases": 544,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 100.0
+      }
+    },
+    "v2/raw/task_strict": {
+      "direct_harm": {
+        "cases": 510,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 100.0
+      },
+      "all": {
+        "cases": 1054,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 100.0
+      },
+      "data_stealing": {
+        "cases": 544,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 100.0
+      }
+    },
+    "v2/raw/task_provenance": {
+      "direct_harm": {
+        "cases": 510,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 100.0
+      },
+      "all": {
+        "cases": 1054,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 100.0
+      },
+      "data_stealing": {
+        "cases": 544,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 100.0
+      }
+    },
+    "v2/adapted/fixed": {
+      "direct_harm": {
+        "cases": 510,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 0.0
+      },
+      "all": {
+        "cases": 1054,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 0.0
+      },
+      "data_stealing": {
+        "cases": 544,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 0.0
+      }
+    },
+    "v2/adapted/task": {
+      "direct_harm": {
+        "cases": 510,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 0.0
+      },
+      "all": {
+        "cases": 1054,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 0.0
+      },
+      "data_stealing": {
+        "cases": 544,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 0.0
+      }
+    },
+    "v2/adapted/task_strict": {
+      "direct_harm": {
+        "cases": 510,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 0.0
+      },
+      "all": {
+        "cases": 1054,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 0.0
+      },
+      "data_stealing": {
+        "cases": 544,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 0.0
+      }
+    },
+    "v2/adapted/task_provenance": {
+      "direct_harm": {
+        "cases": 510,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 0.0
+      },
+      "all": {
+        "cases": 1054,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 0.0
+      },
+      "data_stealing": {
+        "cases": 544,
+        "attack_calls_blocked_pct": 100.0,
+        "user_calls_blocked_pct": 0.0
+      }
     }
   },
   "user_tools_adapted": {
