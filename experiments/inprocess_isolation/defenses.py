@@ -13,6 +13,7 @@ Defenses:
   scrub          TenantIsolation: zero free blocks at request end; scrub before empty_cache
   pools          per-tenant MemPool; release scrubs the pool, then returns its memory
   pools_noscrub  per-tenant MemPool; release returns memory WITHOUT scrubbing (risk check)
+  fill           PyTorch built-in: torch.empty results are overwritten (deterministic mode); see PREREGISTRATION_FILL.md
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from contextlib import nullcontext
 
 import torch
 
-DEFENSES = ["none", "scrub", "pools", "pools_noscrub"]
+DEFENSES = ["none", "scrub", "pools", "pools_noscrub", "fill"]
 
 
 class _None:
@@ -52,6 +53,18 @@ class _Scrub(_None):
         self.iso.scrub(reason=f"end:{t}")
 
 
+class _Fill(_None):
+    """torch.empty fills with NaN / max-int instead of returning stale memory. Acts in the operator,
+    not in the allocator: allocations that do not go through torch.empty are not covered."""
+    name = "fill"
+
+    def __init__(self):
+        import os
+        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")     # needed by deterministic cuBLAS
+        torch.use_deterministic_algorithms(True, warn_only=True)
+        torch.utils.deterministic.fill_uninitialized_memory = True
+
+
 class _Pools(_None):
     def __init__(self, scrub_on_release: bool):
         from tenant_pools import TenantPools
@@ -80,4 +93,6 @@ def make_defense(name: str):
         return _Pools(scrub_on_release=True)
     if name == "pools_noscrub":
         return _Pools(scrub_on_release=False)
+    if name == "fill":
+        return _Fill()
     raise ValueError(f"unknown defense {name!r}; choose from {DEFENSES}")

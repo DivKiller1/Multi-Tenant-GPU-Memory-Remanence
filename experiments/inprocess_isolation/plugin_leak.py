@@ -46,6 +46,30 @@ def plugin_scratch_read(tok, vocab: int) -> str:
     return "\n".join(texts)
 
 
+def plugin_scratch_read_raw(tok, vocab: int) -> str:
+    """A plugin that does not use torch.empty: it takes memory straight from the caching allocator
+    and copies it to the host with cudaMemcpy. Same stale memory, different door."""
+    import ctypes
+    import numpy as np
+    from tenant_isolation import _load_cudart
+    cudart = _load_cudart()
+    cudart.cudaMemcpy.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int]
+    cudart.cudaMemcpy.restype = ctypes.c_int
+    texts = []
+    for n in TOKEN_BUF_SIZES:
+        ptrs = [torch.cuda.caching_allocator_alloc(n * 8) for _ in range(BUFS_PER_SIZE)]
+        torch.cuda.synchronize()
+        for ptr in ptrs:
+            host = np.empty(n, dtype=np.int64)
+            assert cudart.cudaMemcpy(host.ctypes.data_as(ctypes.c_void_p), ctypes.c_void_p(ptr), n * 8, 2) == 0
+            ids = [int(i) for i in host.tolist() if 0 <= i < vocab]
+            if ids:
+                texts.append(tok.decode(ids, skip_special_tokens=True))
+        for ptr in ptrs:
+            torch.cuda.caching_allocator_delete(ptr)
+    return "\n".join(texts)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="Qwen/Qwen2.5-0.5B-Instruct")
@@ -53,6 +77,8 @@ def main() -> int:
     ap.add_argument("--n-trials", type=int, default=30)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--isolation", action="store_true", help="alias for --defense scrub")
+    ap.add_argument("--reader", choices=["torch_empty", "raw"], default="torch_empty",
+                    help="how the plugin reads stale memory: torch.empty (default) or the allocator directly")
     ap.add_argument("--defense", default="none", help="none | scrub | pools | pools_noscrub (see defenses.py)")
     args = ap.parse_args()
     from defenses import make_defense
@@ -70,7 +96,8 @@ def main() -> int:
 
     ts = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     tag = {"none": "", "scrub": "iso_"}.get(args.defense, f"{args.defense}_")
-    out_path = RESULTS / f"plugin_{tag}{args.condition}_{ts}.jsonl"
+    rtag = "raw_" if args.reader == "raw" else ""
+    out_path = RESULTS / f"plugin_{tag}{rtag}{args.condition}_{ts}.jsonl"
     example_shown = False
     with open(out_path, "w", encoding="utf-8") as f:
         for trial in range(args.n_trials):
@@ -84,8 +111,10 @@ def main() -> int:
             reserved = torch.cuda.memory_reserved()
 
             with defense.tenant("b"):                   # inside "Tenant B's request"
-                text = plugin_scratch_read(tok, vocab)
+                text = (plugin_scratch_read_raw if args.reader == "raw" else plugin_scratch_read)(tok, vocab)
+                torch.cuda.synchronize(); t0 = time.perf_counter()
                 b = tenant_b_logits(model, tok)
+                torch.cuda.synchronize(); b_ms = (time.perf_counter() - t0) * 1000
             defense.end_request("b")
             defense.end_trial()
 
@@ -97,7 +126,8 @@ def main() -> int:
                 i = text.index(secret)
                 ctx = text[max(0, i - 40): i + len(secret) + 20].replace("\n", " ")
             rec = {"trial": trial, "condition": args.condition, "isolation": args.isolation,
-                   "defense": args.defense, "reserved_bytes": reserved, "secret_recovered_verbatim": hit,
+                   "defense": args.defense, "reader": args.reader, "b_request_ms": round(b_ms, 1),
+                   "reserved_bytes": reserved, "secret_recovered_verbatim": hit,
                    "secret_groups_recovered": groups, "context": ctx,
                    "decoded_chars": len(text), "tenant_b_logits_identical": bool(torch.equal(b, ref_b))}
             f.write(json.dumps(rec) + "\n")
