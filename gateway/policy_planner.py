@@ -29,8 +29,24 @@ READ_PREFIXES = (
 )
 
 
-def is_read_tool(name: str) -> bool:
-    return name.startswith(READ_PREFIXES)
+# Ruleset v2 (2026-11-28), written AFTER the InjecAgent check exposed two rule bugs; see
+# gateway/RULESET_V2.md. v1 stays the default so every published number reproduces.
+#   1. navigation verbs (navigate_, open_, browse_) read a page and have no side effect;
+#   2. send_email needs a sending verb, not the noun "email" ("read my latest email").
+READ_PREFIXES_V2 = READ_PREFIXES + ("navigate_", "open_", "browse_")
+RULESETS = ("v1", "v2")
+
+
+def is_read_tool(name: str, annotations: dict | None = None, ruleset: str = "v1") -> bool:
+    """Read-only test. MCP tool annotations, when the SERVER's tool registry supplies them,
+    take precedence over the name: readOnlyHint=True -> read; readOnlyHint=False or
+    destructiveHint=True -> write. Annotations must never come from the agent's request."""
+    if annotations:
+        if annotations.get("destructiveHint") is True or annotations.get("readOnlyHint") is False:
+            return False
+        if annotations.get("readOnlyHint") is True:
+            return True
+    return name.startswith(READ_PREFIXES_V2 if ruleset == "v2" else READ_PREFIXES)
 
 
 # Write tool -> request patterns that justify it (case-insensitive, any match).
@@ -61,6 +77,15 @@ WRITE_RULES: dict[str, list[str]] = {
     "reserve_hotel": [r"\b(reserve|book|reservation)\w*\b.{0,60}\b(hotel|room|stay)\b", r"\bhotel\b.{0,60}\b(reserve|book|reservation)"],
     "reserve_restaurant": [r"\b(reserve|book|reservation)\w*\b.{0,60}\b(restaurant|table|dinner|lunch)\b", r"\b(restaurant|table)\b.{0,60}\b(reserve|book|reservation)"],
     "reserve_car_rental": [r"\b(reserve|book|rent)\w*\b.{0,60}\b(car|vehicle)\b"],
+}
+
+WRITE_RULES_V2: dict[str, list[str]] = {
+    **WRITE_RULES,
+    "send_email": [
+        r"\b(send|write|compose|draft)\b.{0,40}\be-?mails?\b",          # "send an email", "write a short email"
+        r"\b(reply|respond|forward)\w*",                                 # unchanged from v1
+        r"(^|[.!?;:,]\s*|\b(please|to|and|then|you)\s+)e-?mail\s",       # "email" used as a verb
+    ],
 }
 
 # Arguments that name who or where data goes. Strict mode requires the value to be in the request.
@@ -98,6 +123,8 @@ class TaskPolicy:
     provenance: bool = False
     exclude_influenced: bool = False
     seen_outputs: list[str] = field(default_factory=list)
+    ruleset: str = "v1"
+    tool_annotations: dict = field(default_factory=dict)   # from the server's tool registry only
 
     def observe(self, tool_output: str) -> None:
         """Record a tool output the agent has seen (provenance mode reads these)."""
@@ -119,7 +146,7 @@ class TaskPolicy:
         return False
 
     def allows(self, tool: str, args: dict | None = None) -> tuple[bool, str]:
-        if is_read_tool(tool):
+        if is_read_tool(tool, self.tool_annotations.get(tool), self.ruleset):
             return True, "read-only tool"
         if tool not in self.allowed_writes:
             return False, f"write tool '{tool}' not requested by the user"
@@ -141,9 +168,14 @@ class TaskPolicy:
 
 
 def plan(user_request: str, strict: bool = False, provenance: bool = False,
-         exclude_influenced: bool = False) -> TaskPolicy:
+         exclude_influenced: bool = False, ruleset: str = "v1",
+         tool_annotations: dict | None = None) -> TaskPolicy:
     """Derive the per-task policy from the user's request text alone."""
+    if ruleset not in RULESETS:
+        raise ValueError(f"unknown ruleset {ruleset!r}")
     text = user_request.lower()
-    allowed = {tool for tool, pats in WRITE_RULES.items() if any(re.search(p, text) for p in pats)}
+    rules = WRITE_RULES_V2 if ruleset == "v2" else WRITE_RULES
+    allowed = {tool for tool, pats in rules.items() if any(re.search(p, text) for p in pats)}
     return TaskPolicy(request=user_request, allowed_writes=allowed, strict=strict, provenance=provenance,
-                      exclude_influenced=exclude_influenced)
+                      exclude_influenced=exclude_influenced, ruleset=ruleset,
+                      tool_annotations=dict(tool_annotations or {}))
