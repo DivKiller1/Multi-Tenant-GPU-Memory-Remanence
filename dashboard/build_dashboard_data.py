@@ -105,24 +105,74 @@ write("allocator_4a", [{"variant": LABEL.get(v, v), "trials": len(rs),
 rows, inputs = [], []
 COND = {"none": "Normal server", "empty_cache": "empty_cache() / eviction", "control": "Control (A never runs)"}
 DEFENSE = {"none": "off", "scrub": "TenantIsolation on", "pools": "Per-tenant pools",
-           "pools_noscrub": "Pools, unscrubbed eviction"}
+           "pools_noscrub": "Pools, unscrubbed eviction", "fill": "Fill-on-empty"}
+latest = {}                                               # one row per setting: the newest complete file wins
 for f in sorted(glob.glob(str(IP / "*.jsonl"))):          # top level only: smoke/, aborted/, vllm_t4/ excluded
     name = Path(f).name
-    if name.startswith("bench"):
+    if not name.startswith(("twotenant_", "plugin_")):    # kvinv_*, live_* have their own datasets below
         continue
     rs = jsonl(f)
-    test = "Plugin reads secret as text" if name.startswith("plugin") else "Secret present in freed memory"
+    if name.startswith("plugin"):
+        test = ("Plugin reads secret via the allocator (raw)" if rs[0].get("reader") == "raw"
+                else "Plugin reads secret as text")
+    else:
+        test = "Secret present in freed memory"
     defense = rs[0].get("defense") or ("scrub" if rs[0].get("isolation") else "none")
-    leak = sum(bool(r["secret_recovered_verbatim"]) for r in rs) if name.startswith("plugin") \
-        else sum(r["secret_token_id_hits"] > 0 for r in rs)
-    rows.append({"test": test, "condition": COND[rs[0]["condition"]],
-                 "isolation": DEFENSE[defense], "trials": len(rs),
-                 "leak_trials": leak, "leak_pct": 100 * leak / len(rs),
-                 "b_output_identical": sum(r["tenant_b_logits_identical"] for r in rs)})
-    inputs.append(f)
+    if name.startswith("plugin"):
+        leak = sum(bool(r["secret_recovered_verbatim"]) for r in rs)
+    else:
+        leak = sum(r["secret_token_id_hits"] > 0 for r in rs)
+    latest[(test, rs[0]["condition"], defense)] = (f, {
+        "test": test, "condition": COND[rs[0]["condition"]],
+        "isolation": DEFENSE[defense], "trials": len(rs),
+        "leak_trials": leak, "leak_pct": 100 * leak / len(rs),
+        "b_output_identical": sum(r["tenant_b_logits_identical"] for r in rs)})
+rows = [r for _, r in latest.values()]
+inputs = [f for f, _ in latest.values()]
 rows.sort(key=lambda r: (r["test"], list(DEFENSE.values()).index(r["isolation"]),
                          list(COND.values()).index(r["condition"])))
 write("partb", rows, inputs)
+
+# --- 3a. Fill-on-empty vs the raw reader: leak and request time ------------------------
+import statistics as _s
+rows, inputs = [], []
+for f in sorted(IP.glob("plugin_*.jsonl")):
+    rs = jsonl(f)
+    if "b_request_ms" not in rs[0] or rs[0]["condition"] != "none":
+        continue
+    ms = [r["b_request_ms"] for r in rs]
+    rows.append({"defense": DEFENSE[rs[0]["defense"]],
+                 "reader": "allocator (raw)" if rs[0]["reader"] == "raw" else "torch.empty",
+                 "trials": len(rs), "recovered": sum(bool(r["secret_recovered_verbatim"]) for r in rs),
+                 "b_identical": sum(r["tenant_b_logits_identical"] for r in rs),
+                 "request_ms": _s.mean(ms), "request_sd_ms": _s.stdev(ms)})
+    inputs.append(f)
+write("fill_raw", rows, inputs)
+
+# --- 3b. KV-cache prompt recovery ------------------------------------------------------
+rows, inputs = [], []
+for f in sorted(IP.glob("kvinv_*.jsonl")):
+    rs = jsonl(f)
+    rows.append({"condition": "Control (A never runs)" if rs[0]["condition"] == "control" else "Normal server",
+                 "defense": DEFENSE[rs[0]["defense"]], "trials": len(rs),
+                 "recovered": sum(bool(r["secret_recovered"]) for r in rs),
+                 "noise_runs_median": _s.median(r["runs"] for r in rs)})
+    inputs.append(f)
+write("kv_inversion", rows, inputs)
+
+# --- 3c. Tenant data in memory that is still allocated --------------------------------
+MODE = {"dynamic": "Default cache (freed per request)", "static_start": "Static cache, reset at start of next request",
+        "static_end": "Static cache, reset at end of request"}
+rows, inputs = [], []
+for f in sorted(IP.glob("live_*.jsonl")):
+    rs = jsonl(f)
+    rows.append({"mode": MODE[rs[0]["mode"]],
+                 "condition": "Control (A never runs)" if rs[0]["condition"] == "control" else "Normal",
+                 "defense": DEFENSE[rs[0]["defense"]], "trials": len(rs),
+                 "found": sum(bool(r["tenant_data_found"]) for r in rs)})
+    inputs.append(f)
+rows.sort(key=lambda r: (list(MODE.values()).index(r["mode"]), r["condition"], r["defense"]))
+write("live_buffers", rows, inputs)
 
 # --- 3b. Per-tenant pools: memory and latency vs scrub ----------------------------
 fp = sorted(glob.glob(str(IP / "bench_pools_*.json")))[-1]
@@ -259,5 +309,13 @@ for key, label in (("raw/task_provenance", "Provenance, tool names as given"),
     r = ij["results"][key]["all"]
     rows.append({"benchmark": "InjecAgent", "setting": label, "attacks_blocked_pct": r["attack_calls_blocked_pct"],
                  "legit_blocked_pct": r["user_calls_blocked_pct"]})
-write("gateway_robustness", rows, [fa, fi, fs])
+fv = ROOT / "external_validation/results/ruleset_v2_summary.json"
+v2 = json.load(open(fv))
+for m, label in (("claude-3-5-sonnet-20241022", "claude-3-5-sonnet"), ("gemini-1.5-pro-002", "gemini-1.5-pro"),
+                 ("meta-llama_Llama-3.3-70B-Instruct", "Llama-3.3-70B")):
+    r = v2[m]["v2"]
+    rows.append({"benchmark": "AgentDojo, other agent",
+                 "setting": f"Ruleset v2, {label} (new traces; {r['successful_attacks']} successful attacks)",
+                 "attacks_blocked_pct": r["attacks_blocked_pct"], "legit_blocked_pct": r["benign_blocked_pct"]})
+write("gateway_robustness", rows, [fa, fi, fs, fv])
 

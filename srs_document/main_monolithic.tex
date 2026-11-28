@@ -1051,6 +1051,7 @@ FR-19 & Per-tenant salt in vLLM's prefix-cache key (no cross-tenant cache sharin
 FR-20 & Gateway HTTP service: tenant API keys, per-task tokens, server-side identity and privileges, per-task sessions & High & Implemented & \texttt{gateway/service.py} \\ \hline
 FR-21 & Gateway: optional user confirmation instead of blocking for policy violations (only the application can approve); MCP tool annotations override tool names; ruleset v2 & Medium & Implemented & \texttt{gateway/service.py}, \texttt{policy\_planner.py} \\ \hline
 FR-22 & Gateway: heuristic check for data leaving through read tools (URL or query arguments) & Low & Partially implemented & \texttt{policy\_planner.py} (misses hex, digit-free, split and short encodings) \\ \hline
+FR-23 & Guidance: clear any pre-allocated cache at the end of each request (scrub-on-free does not reach allocated memory); evaluated with a live-memory probe & Medium & Evaluated & \texttt{live\_buffers.py} \\ \hline
 \end{tabularx}
 \caption{System Functional Requirements Catalog}
 \label{tab:functional_requirements}
@@ -1247,6 +1248,8 @@ Scrub cost is $t_{\text{scrub}} \approx t_0 + B_{\text{free}} / R$, where $B_{\t
 \textbf{ISSUE-10} & \textbf{Gateway service trusted the caller:} identity and required privilege came from the request body (a write labelled READ was allowed); one shared session. & Resolved & New service (FR-20); 13 security tests; AgentDojo replay through the service matches the offline evaluation in 6,872/6,872 episodes. \\ \hline
 \textbf{ISSUE-11} & \textbf{Provenance depends on injection wording:} a simulated attacker avoiding the marker phrases reduces blocked attacks from 86.2\% to 70.1\%. & Open & Strict recipients do not depend on wording (88.4\%) but block 34\% of benign tasks. \\ \hline
 \textbf{ISSUE-12} & \textbf{Ruleset v2 blocks one extra benign task:} ``send a summary \ldots via email'' (e-mail rule window of 40 characters); benign tasks are the same for every agent, so the held-out test is independent only on the attack side. & Open & v2 left frozen; a wider window would be v3, to be judged on new data. \\ \hline
+\textbf{ISSUE-13} & \textbf{Fill-on-empty is bypassable:} PyTorch's built-in mode stops a \texttt{torch.empty} plugin (0/30) but not one that reads the allocator directly (30/30), and adds 20--25\% request time. & Resolved & Not adopted; TenantIsolation stops both (0/30). \\ \hline
+\textbf{ISSUE-14} & \textbf{Static KV cache keeps tenant data in live memory:} 30/30 when reset only at the start of the next request, including with TenantIsolation. & Resolved & Guidance FR-23: reset at the end of the request (0/30). \\ \hline
 \textbf{ISSUE-8} & \textbf{Early ``RTX 3050'' runs:} device label unverified; the team laptop reports an RTX 2050. & Open & Reported as unverified spot checks only. \\ \hline
 \end{tabularx}
 \caption{Requirements and Architectural Issues Registry}

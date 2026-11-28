@@ -28,6 +28,8 @@ Tested stack for B1–B3: NVIDIA Tesla T4 (AWS g4dn.xlarge), driver **595.91.07*
 
 **Mitigations for B3 (implemented and measured in `experiments/inprocess_isolation/`):** scrub-on-tenant-switch (`TenantIsolation`), per-tenant allocator pools, and a freed-block scrub inside vLLM. A process per tenant also avoids the exposure on the tested stack.
 
+**Further B3 results (28 Nov, 30 trials each, criteria committed first).** (a) Leaked freed KV values alone rebuild the prompt (secret recovered 30/30; control 0/30; TenantIsolation 0/30). (b) PyTorch's built-in fill-on-empty stops an attacker who reads through `torch.empty` (0/30) but not one who takes memory from the caching allocator directly (30/30); TenantIsolation stops both. (c) Tenant data also sits in memory that is still allocated: a static KV cache reset at the start of the next request leaves it live (30/30, TenantIsolation does not help); reset at the end of the request leaves none (0/30); the default dynamic cache leaves none (0/30). Not tested: other models and GPUs, CUDA graphs, library workspaces.
+
 ## 3. Agent Tool-Call Exploitation
 
 **Reference literature:** InjecAgent (2024), AgentDojo (2024) on indirect prompt injection; CVE-2025-49596 (MCP Inspector RCE); scans finding roughly 38–41% of public MCP servers unauthenticated.

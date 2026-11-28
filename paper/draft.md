@@ -7,7 +7,7 @@
 
 ## Abstract
 
-GPUs without hardware partitioning are shared among AI-inference tenants either by time-slicing separate processes or by serving many tenants from one process. We ask where GPU memory isolation between tenants actually holds. In a pre-registered study on an NVIDIA Tesla T4, a victim process wrote a unique cryptographic pattern to GPU memory and a separate probe process searched freshly allocated memory for it. Across 420 valid cross-process trials (clean exit, SIGKILL, context leak, delays up to 60 s, allocations from 256 MiB to 4 GiB, two allocation back-ends) we recovered no data; over the 90 trials in which the probe covered all free memory, the leak probability is at most 3.3% (95% confidence). A further 90 trials with both processes running through CUDA MPS also recovered nothing. Inside one process the picture reverses. PyTorch's caching allocator returned 100% of one tenant's freed data to the next in 150 of 150 reuse trials, and in a real LLM serving loop (Qwen2.5-0.5B) co-resident code that read an uninitialised buffer recovered the previous tenant's prompt as plain text in 30 of 30 trials. Calling `torch.cuda.empty_cache()` did not help (30 of 30). Normal generation for the next tenant was unaffected. We present TenantIsolation, a drop-in layer that zeroes the allocator's free blocks at each tenant switch. It reduced recovery to 0 of 30 in every test, left model outputs bit-identical, and cost about 1.4 ms per request with no measurable change in throughput under a two-tenant load test. Per-tenant memory pools also stop the leak, but each active tenant then holds its own cache (+26 MiB per tenant in our setup). The same persistence appears in vLLM's paged KV cache on a Tesla T4: part of a tenant's KV data survived the next tenant's request in 30 of 30 trials, and zeroing freed blocks, including through a hook in vLLM's block manager under concurrent batching, removed it without measurable throughput cost or any change to other tenants' outputs. Finally, for an agent tool-call gateway, per-task tool policies planned from the user's request plus argument provenance block 86.2% of successful AgentDojo injection attacks while blocking 16.5% of benign tasks, against 91.3% / 55.7% for a fixed privilege grant.
+GPUs without hardware partitioning are shared among AI-inference tenants either by time-slicing separate processes or by serving many tenants from one process. We ask where GPU memory isolation between tenants actually holds. In a pre-registered study on an NVIDIA Tesla T4, a victim process wrote a unique cryptographic pattern to GPU memory and a separate probe process searched freshly allocated memory for it. Across 420 valid cross-process trials (clean exit, SIGKILL, context leak, delays up to 60 s, allocations from 256 MiB to 4 GiB, two allocation back-ends) we recovered no data; over the 90 trials in which the probe covered all free memory, the leak probability is at most 3.3% (95% confidence). A further 90 trials with both processes running through CUDA MPS also recovered nothing. Inside one process the picture reverses. PyTorch's caching allocator returned 100% of one tenant's freed data to the next in 150 of 150 reuse trials, and in a real LLM serving loop (Qwen2.5-0.5B) co-resident code that read an uninitialised buffer recovered the previous tenant's prompt as plain text in 30 of 30 trials. Calling `torch.cuda.empty_cache()` did not help (30 of 30). The leaked KV values alone were enough to rebuild the prompt (30 of 30). Normal generation for the next tenant was unaffected. We present TenantIsolation, a drop-in layer that zeroes the allocator's free blocks at each tenant switch. It reduced recovery to 0 of 30 in every test, left model outputs bit-identical, and cost about 1.4 ms per request with no measurable change in throughput under a two-tenant load test. Per-tenant memory pools also stop the leak, but each active tenant then holds its own cache (+26 MiB per tenant in our setup). The same persistence appears in vLLM's paged KV cache on a Tesla T4: part of a tenant's KV data survived the next tenant's request in 30 of 30 trials, and zeroing freed blocks, including through a hook in vLLM's block manager under concurrent batching, removed it without measurable throughput cost or any change to other tenants' outputs. Finally, for an agent tool-call gateway, per-task tool policies planned from the user's request plus argument provenance block 86.2% of successful AgentDojo injection attacks while blocking 16.5% of benign tasks, against 91.3% / 55.7% for a fixed privilege grant.
 
 ---
 
@@ -152,6 +152,47 @@ With a shared cache, a ~10 ms gap identified A's document in every trial. With t
 
 ---
 
+### 5.5 Rebuilding the prompt from leaked KV data
+
+Presence of bytes is weaker than a leaked prompt, so we asked whether the leaked KV values can be inverted. The attacker gets the same freed memory as in §5.2 but no token IDs. In Qwen2.5 the layer-0 value vector depends only on the token (rotary position encoding is applied to keys, not values), so from the public weights the attacker precomputes, for each of the 151,936 vocabulary tokens, its layer-0 value vector. Each leaked row of `head_dim` fp16 values is matched to the nearest table entry (cosine similarity ≥ 0.99), runs of consecutive matches are decoded, and success means the secret appears verbatim. The method, pass criteria and a 3-trial smoke test were fixed and committed before the evidence runs (30 trials per condition).
+
+| Condition | Secret recovered | Criterion |
+|---|---|---|
+| Normal server | **30 / 30** | ≥ 27 |
+| Control (tenant A never runs) | **0 / 30** | 0 |
+| TenantIsolation | **0 / 30** | 0 |
+
+All criteria were met; the mean share of prompt tokens covered was 1.00 in the normal-server runs. The matcher is noisy: even with no tenant A it returned a median of 14 spurious text fragments per trial (none containing the secret), which is why success is scored on the secret and not on the amount of text. With TenantIsolation it returned none, because the freed memory was all zero. Inversion took about 70 s per trial on the laptop. We did not test other models, other layers or per-tenant pools.
+
+### 5.6 A built-in alternative: fill-on-empty
+
+PyTorch can overwrite every `torch.empty` result (NaN for floats, the maximum value for integers) when deterministic mode is on. It needs no scrub step and acts at allocation time. We predicted, before running, that it would stop the plugin of §5.2 (H1) but not a plugin that takes memory from the caching allocator directly and copies it to the host (H2), because the fill sits in the `torch.empty` operator and not in the allocator.
+
+| Defence | Plugin reads via | Secret recovered | B's output unchanged |
+|---|---|---|---|
+| none | allocator (raw) | **30 / 30** | 30 / 30 |
+| none, control | allocator (raw) | **0 / 30** | 30 / 30 |
+| fill-on-empty | `torch.empty` | **0 / 30** | 30 / 30 |
+| fill-on-empty | allocator (raw) | **30 / 30** | 30 / 30 |
+| TenantIsolation | allocator (raw) | **0 / 30** | 30 / 30 |
+
+Both predictions held. A mitigation applied at one API is bypassed by code that uses another door to the same memory; clearing the freed blocks (TenantIsolation) closes both. Tenant B's request took about 20-25% longer with fill-on-empty (734 ± 12 ms and 768 ± 51 ms against 605 ± 9 ms unprotected), because deterministic mode selects slower kernels. One run of this matrix was spoiled when two copies ran on the GPU at once; the affected rows were repeated alone.
+
+### 5.7 Data in memory that is still allocated
+
+TenantIsolation zeroes freed memory, so we asked whether tenant data also sits in blocks that stay allocated between two tenants' requests. A probe walks the allocator's own block snapshot, copies every allocated block that does not overlap model weights from its device address, and searches it for A's KV chunks and secret token IDs. Hypotheses and criteria were committed before the runs.
+
+| Server setup | Defence | Tenant data found in live blocks |
+|---|---|---|
+| Default (fresh cache, freed per request) | none / TenantIsolation | **0 / 30** / **0 / 30** |
+| Static cache, reset at the **start** of the next request | none / TenantIsolation | **30 / 30** / **30 / 30** |
+| Static cache, reset at the **end** of the request | none | **0 / 30** |
+| Controls (A never runs), all setups | none | **0 / 30** each |
+
+A server that keeps a pre-allocated cache and clears it only when the next request starts leaves the previous tenant's KV data in live memory for the whole gap (every non-zero sampled chunk was found, in 73 live blocks of 11 MiB in total). Scrub-on-free cannot help, because nothing is freed; clearing the cache at the end of the request does. This follows almost directly from how such a cache works and the test confirms it with the real library. It shows persistence in live memory, not that a particular server lets an attacker reach it (that needs code in the process). The static-cache controls are close to trivial. Two harness bugs were fixed during the runs (Triton compilation is unavailable on Windows; a reset outside inference mode) and are disclosed with the criteria.
+
+---
+
 ## 6. TenantIsolation: Design and Cost
 
 **Design.** At the end of each request, after a device synchronise, TenantIsolation reads the allocator's block map (`torch.cuda.memory_snapshot()`) and zeroes every free block by address with `cudaMemset`. Live tensors are never written. It also makes `empty_cache()` scrub before releasing memory, which closes the path in §5.2. It is a context manager around each request (about 100 lines).
@@ -234,6 +275,7 @@ Label-permutation checks gave AUC 0.53–0.54 for all three. The strict policy k
 * **Pattern-based detection** cannot see transformed or partially overwritten data.
 * **In-process tests use one small model** (Qwen2.5-0.5B) on a consumer GPU (HuggingFace `generate`) and a T4 (vLLM 0.6.3). TGI and newer vLLM engines (V1) are untested, and prefix caching was tested only for the timing channel.
 * **The B3 attacker** is code inside the server process, not a remote API client.
+* **The §5.5-5.7 tests are small:** one 0.5B model, one laptop GPU, layer-0 values only for the prompt rebuild, fill-on-empty measured only through the two readers described, and the live-memory probe on one static-cache implementation.
 * **The load test is small** (single GPU, 4 users); a larger GPU and higher concurrency could change the overhead.
 * **AgentDojo has 97 benign episodes**, so the gateway's confidence intervals are wide. Gateway results replay recorded traces or test cases; no live model reacted to being blocked, and provenance is not robust to an attacker who avoids its marker wording.
 
@@ -258,6 +300,7 @@ On the tested stack, GPU memory isolation between AI-inference tenants holds at 
 | Serving-loop presence and plugin tests (all defenses) | `experiments/inprocess_isolation/results/{twotenant,plugin}_*.jsonl` |
 | Per-tenant pools: memory and latency | `experiments/inprocess_isolation/results/bench_pools_*.json` |
 | vLLM KV cache (T4) | `experiments/inprocess_isolation/results/vllm_t4/` |
+| Prompt rebuilt from KV data; fill-on-empty vs raw reader; live-memory probe | `experiments/inprocess_isolation/results/{kvinv,plugin_*raw*,plugin_fill,live}_*.jsonl`, `PREREGISTRATION_{KVINV,FILL,LIVE}.md` |
 | Scrub cost | `experiments/inprocess_isolation/results/bench_scrub_*.json` |
 | Load test | `experiments/inprocess_isolation/results/locust/` |
 | Gateway (label-blind), three policies | `external_validation/results/label_blind_agentdojo{,_task,_task_strict}.json` |
