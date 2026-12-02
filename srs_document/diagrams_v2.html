@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SRS Diagrams</title>
+<style>
+  body { background:#fff; color:#111; font-family:"Times New Roman",serif; margin:24px; }
+  section { max-width:1000px; margin:0 auto 56px; }
+  h2 { font-size:18px; border-bottom:1px solid #999; padding-bottom:4px; }
+  .mermaid { text-align:center; }
+</style>
+</head>
+<body>
+
+<section>
+<h2>Figure 1: System Architecture and Deployment</h2>
+<pre class="mermaid">
+flowchart TB
+  subgraph local["Local machine: RTX 2050"]
+    tenants["Tenant A and Tenant B clients"] -->|"POST /generate"| server["Inference server (server.py)"]
+    server --> iso["TenantIsolation: scrub on tenant switch"]
+    iso --> alloc["PyTorch caching allocator"]
+    alloc --> gpu1[("GPU memory")]
+    plugin["Co-resident plugin (attacker model)"] -.->|"allocates in same process"| alloc
+  end
+  subgraph cloud["AWS EC2 g4dn.xlarge: Tesla T4"]
+    victim["Victim process"] --> gpu2[("GPU memory")]
+    probe["Probe process"] --> gpu2
+  end
+  subgraph gw["Agent gateway (separate component)"]
+    app["Application (tenant key)"] --> service["Gateway service (service.py)"]
+    agent["AI agent (task token)"] --> service
+    service --> planner["Policy planner (policy_planner.py)"]
+  end
+  server --> results[("Raw JSONL results")]
+  probe --> results
+  results --> dash["Dashboard (static HTML)"]
+</pre>
+</section>
+
+<section>
+<h2>Figure 2: GPU Memory Block State Diagram</h2>
+<pre class="mermaid">
+stateDiagram-v2
+  state "Free and clean" as Clean
+  state "Active (tenant A)" as ActiveA
+  state "Cached by allocator, holds A's data" as Dirty
+  state "Returned to driver by empty_cache, not zeroed" as Released
+  state "Reused by tenant B in same process: LEAK" as Leak
+  state "Given to another process, zeroed by driver" as Other
+  [*] --> Clean
+  Clean --> ActiveA: alloc
+  ActiveA --> Dirty: free
+  Dirty --> Leak: realloc without scrub
+  Dirty --> Released: empty_cache without scrub
+  Released --> Leak: realloc in same process
+  Released --> Other: alloc by another process
+  Dirty --> Clean: TenantIsolation scrub
+</pre>
+</section>
+
+<section>
+<h2>Figure 3: Sequence of a Tenant Switch, Without and With TenantIsolation</h2>
+<pre class="mermaid">
+sequenceDiagram
+  participant A as Tenant A
+  participant S as Inference server
+  participant M as Caching allocator
+  participant P as Co-resident plugin
+  A->>S: request containing a secret
+  S->>M: allocate tensors and KV cache
+  S->>M: free (data stays in the block)
+  alt Without isolation
+    P->>M: allocate during tenant B's request
+    M-->>P: block still holding A's data (leak)
+  else With TenantIsolation
+    S->>M: scrub all inactive blocks at end of A's request
+    P->>M: allocate during tenant B's request
+    M-->>P: zeroed block
+  end
+  Note over S,P: Live (not freed) caches are not scrubbed.<br/>Reset them at the end of each request.
+</pre>
+</section>
+
+<section>
+<h2>Figure 4: Gateway Tool-Call Decision Flow</h2>
+<pre class="mermaid">
+flowchart TD
+  a["Application registers task with tenant key"] --> b["Gateway plans per-task policy from the user's request; issues task token"]
+  b --> c["Agent submits tool call with task token"]
+  c --> d{{"Valid token for this task?"}}
+  d -->|No| x["Refuse"]
+  d -->|Yes| e{{"Cross-tenant, cost or behaviour violation?"}}
+  e -->|Yes| y["BLOCK (cannot be confirmed)"]
+  e -->|No| f{{"Allowed by task policy?"}}
+  f -->|Yes| ok["ALLOW"]
+  f -->|No| g{{"Confirm mode on?"}}
+  g -->|No| y2["BLOCK"]
+  g -->|Yes| h{{"Application approves with tenant key?"}}
+  h -->|Yes| ok
+  h -->|No| y2
+  ok --> o["Agent reports tool output; gateway checks it"]
+</pre>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({ startOnLoad: true, theme: "neutral", flowchart: { nodeSpacing: 30, rankSpacing: 28 } });</script>
+</body>
+</html>

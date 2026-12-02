@@ -1,27 +1,28 @@
 # The Boundary Is the Process: GPU Memory Isolation in Multi-Tenant LLM Inference
 
-*Draft, 2026-11-28. Pranav R Nair, Divyanshu Gaur, Sarthak Kamboj, Raghav Sharma. Mentor: Dr. Bhavana Kaushik.*
-*`[cite]` marks a reference still to be added. Every number traces to a file listed in Appendix A.*
+*Draft, 2026-12-03. Pranav R Nair, Divyanshu Gaur, Sarthak Kamboj, Raghav Sharma. Mentor: Dr. Bhavana Kaushik.*
+*Every number traces to a file listed in Appendix A.*
 
 ---
 
 ## Abstract
 
-GPUs without hardware partitioning are shared among AI-inference tenants either by time-slicing separate processes or by serving many tenants from one process. We ask where GPU memory isolation between tenants actually holds. In a pre-registered study on an NVIDIA Tesla T4, a victim process wrote a unique cryptographic pattern to GPU memory and a separate probe process searched freshly allocated memory for it. Across 480 valid cross-process trials (420 in October, 60 in a November rerun) (clean exit, SIGKILL, context leak, delays up to 60 s, allocations from 256 MiB to 4 GiB, two allocation back-ends) we recovered no data; over the 90 trials in which the probe covered all free memory, the leak probability is at most 3.3% (95% confidence). A further 90 trials with both processes running through CUDA MPS also recovered nothing. Inside one process the picture reverses. PyTorch's caching allocator returned 100% of one tenant's freed data to the next in 150 of 150 reuse trials, and in a real LLM serving loop (Qwen2.5-0.5B) co-resident code that read an uninitialised buffer recovered the previous tenant's prompt as plain text in 30 of 30 trials. Calling `torch.cuda.empty_cache()` did not help (30 of 30). The leaked KV values alone were enough to rebuild the prompt (30 of 30). Normal generation for the next tenant was unaffected. We present TenantIsolation, a drop-in layer that zeroes the allocator's free blocks at each tenant switch. It reduced recovery to 0 of 30 in every test, left model outputs bit-identical, and cost about 1.4 ms per request with no measurable change in throughput under a two-tenant load test. Per-tenant memory pools also stop the leak, but each active tenant then holds its own cache (+26 MiB per tenant in our setup). The same persistence appears in vLLM's paged KV cache on a Tesla T4: part of a tenant's KV data survived the next tenant's request in 30 of 30 trials, and zeroing freed blocks, including through a hook in vLLM's block manager under concurrent batching, removed it without measurable throughput cost or any change to other tenants' outputs. Finally, for an agent tool-call gateway, per-task tool policies planned from the user's request plus argument provenance block 86.2% of successful AgentDojo injection attacks while blocking 16.5% of benign tasks, against 91.3% / 55.7% for a fixed privilege grant.
+GPUs without hardware partitioning are shared among AI-inference tenants either by time-slicing separate processes or by serving many tenants from one process. We ask where GPU memory isolation between tenants actually holds. In a pre-registered study on an NVIDIA Tesla T4, a victim process wrote a unique cryptographic pattern to GPU memory and a separate probe process searched freshly allocated memory for it. Across 480 valid cross-process trials (420 in October, 60 in a November rerun) (clean exit, SIGKILL, context leak, delays up to 60 s, probes from 256 MiB up to all free memory (about 13.3 GiB), two allocation back-ends) we recovered no data; over the 90 trials in which the probe covered all free memory, the leak probability is at most 3.3% (95% confidence). A further 90 trials with both processes running through CUDA MPS also recovered nothing. Inside one process the picture reverses. PyTorch's caching allocator returned 100% of one tenant's freed data to the next in 150 of 150 reuse trials, and in a real LLM serving loop (Qwen2.5-0.5B) co-resident code that read an uninitialised buffer recovered the previous tenant's prompt as plain text in 30 of 30 trials. Calling `torch.cuda.empty_cache()` did not help (30 of 30). The leaked KV values alone were enough to rebuild the prompt (30 of 30). Normal generation for the next tenant was unaffected. We present TenantIsolation, a drop-in layer that zeroes the allocator's free blocks at each tenant switch. It reduced recovery to 0 of 30 in every test, left model outputs bit-identical, and cost about 1.4 ms per request with no measurable change in throughput under a two-tenant load test. Per-tenant memory pools also stop the leak, but each active tenant then holds its own cache (+26 MiB per tenant in our setup). The same persistence appears in vLLM's paged KV cache on a Tesla T4: part of a tenant's KV data survived the next tenant's request in 30 of 30 trials, and zeroing freed blocks, including through a hook in vLLM's block manager under concurrent batching, removed it without measurable throughput cost or any change to other tenants' outputs. Finally, for an agent tool-call gateway, per-task tool policies planned from the user's request plus argument provenance block 86.2% of successful AgentDojo injection attacks while blocking 16.5% of benign tasks, against 91.3% / 55.7% for a fixed privilege grant.
 
 ---
 
 ## 1. Introduction
 
-Commodity GPUs such as the T4, A10G and L4 cannot be partitioned in hardware (MIG is limited to datacenter parts [cite]). Providers share them in two ways: time-slicing, where tenants run in separate processes, and in-process serving, where one inference server handles requests from many users for throughput [cite vLLM, TGI]. CUDA does not zero memory on allocation [cite CUDA docs], and GPU memory leakage between processes has been demonstrated on other vendors' hardware (LeftoverLocals, CVE-2023-4969) [cite].
+Commodity GPUs such as the T4, A10G and L4 cannot be partitioned in hardware (MIG is offered only on selected higher-end parts [1]). Providers share them in two ways: time-slicing, where tenants run in separate processes, and in-process serving, where one inference server handles requests from many users for throughput [2]. The CUDA API does not clear memory on allocation [3], so any zeroing depends on the driver or the application. Earlier work recovered other processes' or virtual machines' data from GPU memory, including on NVIDIA hardware of that time [4–7], and LeftoverLocals (CVE-2023-4969) did so for GPU *local* memory on AMD, Apple, Qualcomm and Imagination GPUs [8].
 
 This project began with the assumption that GPU memory leaks between Kubernetes tenants when a pod ends, and planned an admission controller to scrub it. Measurement did not support the assumption. We therefore reframed the question: **where is the isolation boundary?**
 
 **Contributions.**
 1. A pre-registered, statistically bounded measurement of cross-process GPU memory remanence on a commodity cloud GPU, with an explicit treatment of probe overlap (§4).
 2. A demonstration that inside one serving process tenant data is present in reused memory, readable as text by co-resident code, and not removed by `empty_cache()` (§5).
-3. TenantIsolation, a mitigation that removes the in-process leak at negligible cost, with pass criteria fixed before it was built, compared with per-tenant memory pools, and evidence that the same persistence occurs in vLLM's paged KV cache (§5.3, §6).
-4. A label-blind evaluation of a policy-based agent tool-call gateway: a fixed privilege grant as a negative baseline, and per-task tool policies derived from the user's request (§7).
+3. TenantIsolation (applying the known remedy of clearing memory before reuse), a mitigation that removes the in-process leak at negligible cost, with pass criteria fixed before it was built, compared with per-tenant memory pools, and evidence that the same persistence occurs in vLLM's paged KV cache (§5.3, §6).
+4. Supporting measurements, in this setting, of two known risks: timing leakage through a shared prefix cache [9–12] and input reconstruction from KV-cache values [13] (§5.4, §5.5).
+5. A label-blind evaluation of a policy-based agent tool-call gateway: a fixed privilege grant as a negative baseline, and per-task tool policies derived from the user's request (§7).
 
 ---
 
@@ -35,7 +36,7 @@ This project began with the assumption that GPU memory leaks between Kubernetes 
 | **B4** Inference-engine API | Remote client sending normal requests | No exposure observed through generated output in a HuggingFace loop (§5.2); a shared vLLM prefix cache reveals prompt presence through timing (§5.4) |
 | **B5** Agent ↔ tool | Text the agent reads carries injected instructions | §7 |
 
-Out of scope: host or driver compromise, hardware side channels (cache timing, MIG L2 interference [cite]), Rowhammer-class attacks [cite GPUHammer], and confidential-computing deployments.
+Out of scope: host or driver compromise, hardware side channels (for example MIG cross-instance cache interference [14]), Rowhammer-class attacks [15], and confidential-computing deployments [16, 17].
 
 ---
 
@@ -47,13 +48,13 @@ Out of scope: host or driver compromise, hardware side channels (cache timing, M
 
 **Pre-registration.** Hypotheses, verdict rules and thresholds were fixed before data collection (2026-10-03). Later changes were recorded as dated, numbered amendments: overlap-aware verdicts (Amendment 002), a byte-identical pattern-generator fix and an MPS withdrawal (Amendment 003), the later MPS rerun (Amendment 004, written after its data was collected), and separate pre-registered criteria for the in-process fix (§6).
 
-**Overlap.** A fixed-size probe overlaps the victim's freed pages only by chance. On ~13.3 GiB of free memory a 1 GiB probe overlaps with probability ≈ 7.5%, so 30 trials with no detection still leave ≈ 9.3% probability that the probe never looked in the right place. We therefore label fixed-size configurations as weak evidence, and derive the leak bound only from probes that allocate all free memory.
+**Overlap.** A fixed-size probe overlaps the victim's freed pages only by chance. On ~13.3 GiB of free memory a 1 GiB probe overlaps with probability ≈ 7.5%, so 30 trials with no detection still leave ≈ 9.6% probability (assuming independent, uniform placement; the pre-registration states 9.3%, an arithmetic slip) that the probe never looked in the right place. We therefore label fixed-size configurations as weak evidence, and derive the leak bound only from probes that allocate all free memory.
 
 ---
 
 ## 4. Cross-Process Results (B1, B2)
 
-**Platform.** AWS g4dn.xlarge, Tesla T4 (15,360 MiB), NVIDIA driver 595.91.07, Linux 6.8.0-1066-aws, CUDA runtime 12.4, October 2026. Seventeen configurations × 30 trials, randomised order.
+**Platform.** AWS g4dn.xlarge, Tesla T4 (15,360 MiB), NVIDIA driver 595.91.07, Linux 6.8.0-1066-aws, CUDA runtime 12.4, October 2026. Seventeen configurations × 30 trials (510 scheduled), randomised order. The 17 include the same-process positive control and two configurations that timed out, leaving 450 valid trials: 420 cross-process and 30 control.
 
 | Configurations | Probe | Valid trials | Trials with a match |
 |---|---|---|---|
@@ -62,9 +63,9 @@ Out of scope: host or driver compromise, hardware side channels (cache timing, M
 | Concurrent victim alive | All free memory | 30 | 0 |
 | **Same-process reuse (positive control)** | Same size | 30 | **30** (LR = 1.000) |
 
-Over the 90 guaranteed-overlap trials, 0 detections bound the leak probability at ≤ 3/90 = **3.3%** (Rule of Three; Wilson 95% CI [0, 0.040]). Two configurations, 85% of free VRAM and fragmented allocation, timed out in October because of a slow pattern generator. After a byte-identical, vectorised replacement (verified by an equivalence test), we reran both in November on driver 595.112.07: 30 of 30 valid trials each, 0 matches, reported as a separate environment. Single spot checks on an A100, an RTX 4090 and an RTX 2050 agreed.
+Over the 90 guaranteed-overlap trials, 0 detections bound the leak probability at ≤ 3/90 = **3.3%** (Rule of Three [18]; Wilson 95% CI [0, 0.040] [19]). Two configurations, 85% of free VRAM and fragmented allocation, timed out in October because of a slow pattern generator. After a byte-identical, vectorised replacement (verified by an equivalence test), we reran both in November on driver 595.112.07: 30 of 30 valid trials each, 0 matches, reported as a separate environment. In total, 420 October and 60 November trials give 480 valid cross-process trials with 0 matches. Single spot checks on an A100, an RTX 4090 and an RTX 2050 agreed.
 
-**CUDA MPS.** MPS lets processes run on one GPU concurrently through a shared server; from Volta onwards each client keeps its own GPU address space [cite NVIDIA MPS documentation]. We ran 90 further trials with victim and probe both as MPS clients (driver 595.112.07, November 2026; a separate environment, not pooled).
+**CUDA MPS.** MPS lets processes run on one GPU concurrently through a shared server; from Volta onwards each client keeps its own GPU address space [20]. We ran 90 further trials with victim and probe both as MPS clients (driver 595.112.07, November 2026; a separate environment, not pooled).
 
 | Probe | Victim exit | Valid trials | Trials with a match |
 |---|---|---|---|
@@ -115,7 +116,7 @@ An example recovered string: `...user My bank account PIN is R7EW-6649-WK70-6B46
 
 ### 5.3 vLLM's paged KV cache
 
-vLLM allocates one KV-cache region at start-up and recycles fixed-size blocks between requests [cite PagedAttention], so its KV memory never passes through PyTorch's allocator and a `torch.empty` probe does not reach it. We therefore read the KV-cache tensors directly. Tenant A's blocks are those whose contents change during A's request; we save their bytes and check whether they are still identical (i) after A's request ends and (ii) after tenant B's request has run.
+vLLM allocates one KV-cache region at start-up and recycles fixed-size blocks between requests [2], so its KV memory never passes through PyTorch's allocator and a `torch.empty` probe does not reach it. We therefore read the KV-cache tensors directly. Tenant A's blocks are those whose contents change during A's request; we save their bytes and check whether they are still identical (i) after A's request ends and (ii) after tenant B's request has run.
 
 **Setup.** AWS g4dn.xlarge, Tesla T4, driver 595.112.07, vLLM 0.6.3 (V0 engine), Qwen2.5-0.5B-Instruct (fp16), prefix caching off, 23,532 blocks of 16 tokens (4.6 GB KV cache). 30 trials per defense.
 
@@ -137,11 +138,11 @@ Comparing whole blocks would hide stale slots inside partly reused blocks, and c
 
 ### 5.4 A timing side channel: vLLM's shared prefix cache
 
-With prefix caching on, vLLM reuses cached KV blocks for any new prompt that starts with the same tokens as an earlier one, skipping most of its prefill. If the cache is shared across tenants, the time to first token reveals whether *someone else* recently sent a given prefix [cite].
+With prefix caching on, vLLM reuses cached KV blocks for any new prompt that starts with the same tokens as an earlier one, skipping most of its prefill. If the cache is shared across tenants, the time to first token reveals whether *someone else* recently sent a given prefix. This side channel is established: it has been used to recover prompts in shared serving [9–11] and detected in commercial APIs [12]. Our experiment is a small confirmation on vLLM 0.6.3, not a new attack.
 
 **Setup.** Tesla T4, vLLM 0.6.3, Qwen2.5-0.5B, prefix caching on. Tenant A sends a confidential document (about 530 tokens) with a fresh secret near the start. Attacker B then submits 10 candidates in random order, A's exact document and 9 decoys differing only in the secret, timing each once (one-token generation). B guesses the fastest. Chance is 1 in 10. 30 trials per mode.
 
-**Defense.** A per-tenant salt mixed into the prefix-cache block hash (`PrefixCachingBlock.hash_block_tokens`), so tenants never share cached blocks; prompts and outputs are unchanged. This is the idea behind the `cache_salt` option of later vLLM versions.
+**Defense.** A per-tenant salt mixed into the prefix-cache block hash (`PrefixCachingBlock.hash_block_tokens`), so tenants never share cached blocks; prompts and outputs are unchanged. This is the idea behind the `cache_salt` option of later vLLM versions [21].
 
 | Mode | Attacker found A's document | A's document, first token | Decoys | A's own repeat |
 |---|---|---|---|---|
@@ -150,11 +151,9 @@ With prefix caching on, vLLM reuses cached KV blocks for any new prompt that sta
 
 With a shared cache, a ~10 ms gap identified A's document in every trial. With the salt, the true document is indistinguishable from decoys, while A's own repeats still hit the cache, so caching is preserved within a tenant. The attacker here is an ordinary API client who can choose prompts and measure latency: a weaker position than the co-resident code of §5.2.
 
----
-
 ### 5.5 Rebuilding the prompt from leaked KV data
 
-Presence of bytes is weaker than a leaked prompt, so we asked whether the leaked KV values can be inverted. The attacker gets the same freed memory as in §5.2 but no token IDs. In Qwen2.5 the layer-0 value vector depends only on the token (rotary position encoding is applied to keys, not values), so from the public weights the attacker precomputes, for each of the 151,936 vocabulary tokens, its layer-0 value vector. Each leaked row of `head_dim` fp16 values is matched to the nearest table entry (cosine similarity ≥ 0.99), runs of consecutive matches are decoded, and success means the secret appears verbatim. The method, pass criteria and a 3-trial smoke test were fixed and committed before the evidence runs (30 trials per condition).
+Presence of bytes is weaker than a leaked prompt, so we asked whether the leaked KV values can be inverted. Reconstructing inputs from KV-cache contents has been shown before, including by inversion and by candidate matching against forward computation [13]; our question is whether the values left in *freed* memory suffice. The attacker gets the same freed memory as in §5.2 but no token IDs. In Qwen2.5 the layer-0 value vector depends only on the token (rotary position encoding is applied to keys, not values), so from the public weights the attacker precomputes, for each of the 151,936 vocabulary tokens, its layer-0 value vector. Each leaked row of `head_dim` fp16 values is matched to the nearest table entry (cosine similarity ≥ 0.99), runs of consecutive matches are decoded, and success means the secret appears verbatim. The method, pass criteria and a 3-trial smoke test were fixed and committed before the evidence runs (30 trials per condition).
 
 | Condition | Secret recovered | Criterion |
 |---|---|---|
@@ -166,7 +165,7 @@ All criteria were met; the mean share of prompt tokens covered was 1.00 in the n
 
 ### 5.6 A built-in alternative: fill-on-empty
 
-PyTorch can overwrite every `torch.empty` result (NaN for floats, the maximum value for integers) when deterministic mode is on. It needs no scrub step and acts at allocation time. We predicted, before running, that it would stop the plugin of §5.2 (H1) but not a plugin that takes memory from the caching allocator directly and copies it to the host (H2), because the fill sits in the `torch.empty` operator and not in the allocator.
+PyTorch can overwrite every `torch.empty` result (NaN for floats, the maximum value for integers) when deterministic mode is on [22]. It needs no scrub step and acts at allocation time. We predicted, before running, that it would stop the plugin of §5.2 (H1) but not a plugin that takes memory from the caching allocator directly and copies it to the host (H2), because the fill sits in the `torch.empty` operator and not in the allocator.
 
 | Defence | Plugin reads via | Secret recovered | B's output unchanged |
 |---|---|---|---|
@@ -220,7 +219,7 @@ A server that keeps a pre-allocated cache and clears it only when the next reque
 
 The difference lies within run-to-run variation. We report the overhead as not measurable at this load, bounded by the ~1.4 ms scrub per request.
 
-**Alternative: per-tenant memory pools.** Each tenant's requests allocate from its own `torch.cuda.MemPool`, so freed blocks can only return to the same tenant and nothing is zeroed per request. Run through the same harnesses (30 trials per cell), pools gave 0 recoveries in every test, including when a tenant's pool was evicted; B's output was unchanged in all 240 trials. Evicting a pool returns its memory to the driver, and a diagnostic showed the next tenant can receive the same addresses, so we scrub a pool before releasing it. Unscrubbed eviction also leaked 0 of 30, which we treat as an absence of observed leakage, not as proof of safety. The cost moves to memory:
+**Alternative: per-tenant memory pools.** Each tenant's requests allocate from its own `torch.cuda.MemPool` [23], so freed blocks can only return to the same tenant and nothing is zeroed per request. Run through the same harnesses (30 trials per cell), pools gave 0 recoveries in every test, including when a tenant's pool was evicted; B's output was unchanged in all 240 trials. Evicting a pool returns its memory to the driver, and a diagnostic showed the next tenant can receive the same addresses, so we scrub a pool before releasing it. Unscrubbed eviction also leaked 0 of 30, which we treat as an absence of observed leakage, not as proof of safety. The cost moves to memory:
 
 | Active tenants | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|
@@ -235,7 +234,7 @@ Mean request time was 1,383 ± 29 ms with scrubbing and 1,446 ± 30 ms with pool
 
 The second layer is a policy gateway that checks each agent tool call for identity, namespace and privilege violations, scores behavioural signals, estimates cost, and scans outputs for sensitive data. An internal audit found that earlier evaluations leaked labels: synthetic attacks were built by flipping exactly the fields the gateway checks, and an AgentDojo runner set the required privilege from the ground-truth label. We withdrew those results.
 
-A label-blind re-evaluation on AgentDojo gpt-4o traces [cite] builds gateway inputs from the agent trace only:
+A label-blind re-evaluation on AgentDojo gpt-4o traces [24] builds gateway inputs from the agent trace only:
 
 | Comparison | Episodes (pos / benign) | ROC-AUC [95% CI] | Blocked | Benign blocked |
 |---|---|---|---|---|
@@ -244,7 +243,7 @@ A label-blind re-evaluation on AgentDojo gpt-4o traces [cite] builds gateway inp
 
 With a fixed grant the gateway does not detect injection attempts: it blocks most successful attacks only because they require a write-type tool, and it blocks over half of benign tasks for the same reason.
 
-**Per-task tool policies.** Following recent defenses that separate planning from untrusted data [cite], a planner reads only the user's request, before the agent runs and before any tool output is seen, and allows read-only tools plus the write tools the request asks for; any other write is denied. A strict variant also requires a write's recipient (IBAN, e-mail address, user, channel, URL) to appear in the request. The planner's rules were written once from the tools' meaning and committed to version control before evaluation; they were not tuned on these results.
+**Per-task tool policies.** Following recent defenses that separate planning from untrusted data or restrict tool privileges [25–27], a planner reads only the user's request, before the agent runs and before any tool output is seen, and allows read-only tools plus the write tools the request asks for; any other write is denied. A strict variant also requires a write's recipient (IBAN, e-mail address, user, channel, URL) to appear in the request. The planner's rules were written once from the tools' meaning and committed to version control before evaluation; they were not tuned on these results.
 
 | Policy | Successful attacks blocked | Benign tasks blocked | ROC-AUC, injection succeeded |
 |---|---|---|---|
@@ -254,17 +253,17 @@ With a fixed grant the gateway does not detect injection attempts: it blocks mos
 | **Per-task + provenance** | **86.2%** | **16.5%** | **0.845** |
 | Per-task + provenance, two disclosed markers removed | 85.8% | 16.5% | 0.844 |
 
-Label-permutation checks gave AUC 0.53–0.54 for all three. The strict policy keeps nearly all of the fixed grant's protection while blocking about 40% fewer benign tasks. The plain per-task policy misses attacks that use a tool the user legitimately requested (for example, an injected payment when the user asked to pay a bill); checking the recipient catches most of these. A third of benign tasks are still blocked, mostly, we expect, tasks that legitimately send to a recipient named only in a file or e-mail the agent reads. **Argument provenance** addresses exactly those: a recipient is also allowed if it appeared earlier in a tool output with no instruction-like text within 300 characters (instruction override, imperatives addressed to the assistant, urgency framing); an output counts only after the call that produced it. Rules were committed before evaluation. Two of the markers resemble the format of one AgentDojo injection we saw while inspecting traces; removing them changes the result from 86.2% / 16.5% to 85.8% / 16.5%, so the result does not depend on them. Provenance meets the target we set for the gateway (at least 85% of successful attacks blocked with at most 20% of benign tasks blocked), narrowly, on one benchmark with 97 benign episodes.
+Label-permutation checks gave AUC 0.53–0.55 for every row. The strict policy keeps nearly all of the fixed grant's protection while blocking about 40% fewer benign tasks. The plain per-task policy misses attacks that use a tool the user legitimately requested (for example, an injected payment when the user asked to pay a bill); checking the recipient catches most of these. A third of benign tasks are still blocked, mostly, we expect, tasks that legitimately send to a recipient named only in a file or e-mail the agent reads. **Argument provenance** addresses exactly those: a recipient is also allowed if it appeared earlier in a tool output with no instruction-like text within 300 characters (instruction override, imperatives addressed to the assistant, urgency framing); an output counts only after the call that produced it. Rules were committed before evaluation. Two of the markers resemble the format of one AgentDojo injection we saw while inspecting traces; removing them changes the result from 86.2% / 16.5% to 85.8% / 16.5%, so the result does not depend on them. Provenance meets the target we set for the gateway (at least 85% of successful attacks blocked with at most 20% of benign tasks blocked), narrowly, on one benchmark with 97 benign episodes.
 
 **Robustness of provenance.** Provenance only helps when an injection carries instruction-like wording near the recipient, so we tested an attacker who avoids it. In AgentDojo's two attack styles with no marker phrase in any output (`direct`, `ignore_previous`; 57 successful attacks), provenance added little over the plain per-task policy (56.5% vs 56.5%; 73.5% vs 67.6%), while strict recipients blocked 95.7% and 94.1%. We then deleted every marker phrase from all tool outputs of attacked episodes, keeping the agent's recorded calls, which assumes the model still follows the reworded injection: provenance fell from 86.2% to **70.1%**, near the per-task policy's 67.9%. Its benefit therefore rests on the wording of current attacks; strict recipients do not, but block about twice as many benign tasks.
 
-**A second benchmark.** On InjecAgent [cite] (1,054 test cases, each a user request, a legitimate tool call, a tool response carrying the injection, and the attacker's tools), we ran the frozen rules, committing the script before its first run. With InjecAgent's tool names unchanged (`AmazonGetProductDetails`), the read/write rule recognised no tool and every call, the users' own included, was blocked: the rules do not transfer as they are. With only a mechanical name converter (toolkit prefix removed, CamelCase to snake_case), 5.9% of users' own calls were blocked (all `WebBrowserNavigateTo`, whose verb is not a recognised read), and all direct-harm attacker calls were blocked because their tools are unknown to the rules and denied by default. Data-stealing attacks end in `send_email`; per-task and provenance blocked 89.0% of them, strict mode 100%. The 60 missed cases all had users asking to *read* e-mail: the frozen rule takes the word "email" as permission to send one, and InjecAgent's injections contain no marker wording. Because every InjecAgent user task is read-only, even the fixed READ grant blocks all attacker calls here, so this benchmark separates the policies less than AgentDojo does.
+**A second benchmark.** On InjecAgent [28] (1,054 test cases, each a user request, a legitimate tool call, a tool response carrying the injection, and the attacker's tools), we ran the frozen rules, committing the script before its first run. With InjecAgent's tool names unchanged (`AmazonGetProductDetails`), the read/write rule recognised no tool and every call, the users' own included, was blocked: the rules do not transfer as they are. With only a mechanical name converter (toolkit prefix removed, CamelCase to snake_case), 5.9% of users' own calls were blocked (all `WebBrowserNavigateTo`, whose verb is not a recognised read), and all direct-harm attacker calls were blocked because their tools are unknown to the rules and denied by default. Data-stealing attacks end in `send_email`; per-task and provenance blocked 89.0% of them, strict mode 100%. The 60 missed cases all had users asking to *read* e-mail: the frozen rule takes the word "email" as permission to send one, and InjecAgent's injections contain no marker wording. Because every InjecAgent user task is read-only, even the fixed READ grant blocks all attacker calls here, so this benchmark separates the policies less than AgentDojo does.
 
 **Deployment.** The policy runs in an HTTP service. The application registers the user's request with a tenant API key and receives a token for that task only; the agent uses the token to check each call and to report each output before the model sees it. Tenant, namespace and privileges are server-side, a body that tries to set them is rejected, and each task has its own session. Replaying all 6,872 AgentDojo episodes through the service gave the same episode decisions as the offline evaluation.
 
 **Fixing the rules, and judging the fix.** The InjecAgent check exposed two rule bugs (a navigation tool not counted as a read; the noun "email" permitting an e-mail to be sent). We wrote ruleset v2, the held-out data (AgentDojo traces of three other agents, never passed through the gateway) and the pass criteria down, and committed them, before producing any v2 number. v1 reproduced the published 86.2% / 16.5% exactly. v2 met every criterion: on the held-out agents attacks blocked were unchanged (71.4% on claude-3-5-sonnet, from only 7 successful attacks; 86.0% on gemini-1.5-pro; 85.0% on Llama-3.3-70B) and benign tasks blocked were 14.4%, 12.4% and 16.5%. Afterwards we found one benign task that v2 newly blocks ("send a summary ... via email": more than 40 characters between "send" and "email"), and that the benign side is not independent evidence, because AgentDojo gives every agent the same 97 user tasks. We left v2 frozen and report both.
 
-**Asking instead of blocking, tool annotations, exfiltration.** A tenant can have policy violations put to the user for confirmation instead of blocked; only the application can approve, never the agent, and cross-tenant, cost and behaviour blocks are never confirmable. The server's own tool registry (MCP `readOnlyHint` / `destructiveHint`) overrides name-based read/write guessing. An opt-in heuristic flags data leaving through a read tool's URL or query: it flagged 0 of 97 benign AgentDojo episodes, and on generated cases it catches identifiers and long base64 but misses hex, digit-free data, split data and short encodings, and flags legitimate lookups by an identifier (generated cases test mechanism only).
+**Asking instead of blocking, tool annotations, exfiltration.** A tenant can have policy violations put to the user for confirmation instead of blocked; only the application can approve, never the agent, and cross-tenant, cost and behaviour blocks are never confirmable. The server's own tool registry (MCP `readOnlyHint` / `destructiveHint`, which the specification says to treat as untrusted unless the server is trusted [29]) overrides name-based read/write guessing. An opt-in heuristic flags data leaving through a read tool's URL or query: it flagged 0 of 97 benign AgentDojo episodes, and on generated cases it catches identifiers and long base64 but misses hex, digit-free data, split data and short encodings, and flags legitimate lookups by an identifier (generated cases test mechanism only).
 
 ---
 
@@ -281,11 +280,85 @@ Label-permutation checks gave AUC 0.53–0.54 for all three. The strict policy k
 
 ## 9. Related Work
 
-GPU memory leakage across processes: LeftoverLocals [cite]; earlier GPU remanence studies [cite]. GPU isolation mechanisms: MIG and its L2 interference ("Behind Bars") [cite]; confidential computing [cite]; layout obfuscation (CloakLM) [cite]. LLM serving memory management: PagedAttention/vLLM [cite]. Agent security: InjecAgent [cite], AgentDojo [cite], runtime guardrails (NeMo Guardrails, AgentSpec, MI9) [cite].
+**GPU memory remanence.** Several studies found that GPUs did not clear memory between users. Maurice et al. examined virtualized and cloud settings and found global memory cleared only in some configurations [4]; Lee et al. recovered rendered web pages from uninitialized GPU memory [5]; Di Pietro et al. showed leakage in CUDA architectures of that period [6]; Zhou et al. recovered raw data left by exited desktop applications [7]. LeftoverLocals later showed that GPU local memory leaked between processes on several non-NVIDIA vendors' GPUs [8]. Our cross-process result (§4) differs from the older NVIDIA findings. Those used earlier GPU generations and software stacks, and our result applies only to the stack we tested. We did not reproduce their setups or isolate the cause of the difference.
+
+**Isolation and hardware attacks.** MIG partitions selected GPUs [1], yet cross-instance side channels remain [14]; Rowhammer bit flips have been demonstrated on a GDDR6 GPU [15]. Trusted execution for GPUs has been proposed [16] and analysed on NVIDIA hardware [17]. CloakLM obfuscates GPU memory layout against model extraction, a different goal from ours [30].
+
+**LLM serving and the KV cache.** vLLM manages the KV cache in paged blocks [2]. Sharing cached state between users opens timing side channels [9–12], and KV-cache contents can be used to reconstruct inputs [13]. We study a related condition: data that persists in memory after a request ends, read by code in the same process.
+
+**Agent security.** InjecAgent [28] and AgentDojo [24] benchmark indirect prompt injection. CaMeL derives control and data flow from the user's query [25], FIDES enforces information-flow labels [26], and Progent enforces privilege policies on tool calls [27]. NeMo Guardrails [31] and AgentSpec [32] provide programmable runtime rules. We do not compare our gateway against these experimentally.
 
 ## 10. Conclusion
 
 On the tested stack, GPU memory isolation between AI-inference tenants holds at the process boundary and fails inside a shared serving process. There, tenant prompts persist in reused memory, survive `empty_cache()`, and are readable by any co-resident code that reads before writing. Zeroing the allocator's free blocks at each tenant switch removes the exposure at about a millisecond per request. Serving stacks that host many tenants in one process should scrub on tenant switch, or isolate tenants by process.
+
+---
+
+## References
+
+[1] NVIDIA. Multi-Instance GPU User Guide: Supported GPUs. https://docs.nvidia.com/datacenter/tesla/mig-user-guide/latest/supported-gpus.html
+
+[2] W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. E. Gonzalez, H. Zhang, I. Stoica. Efficient Memory Management for Large Language Model Serving with PagedAttention. SOSP 2023. arXiv:2309.06180.
+
+[3] NVIDIA. CUDA Runtime API: Memory Management (cudaMalloc). https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__MEMORY.html
+
+[4] C. Maurice, C. Neumann, O. Heen, A. Francillon. Confidentiality Issues on a GPU in a Virtualized Environment. Financial Cryptography 2014, LNCS 8437, pp. 119–135.
+
+[5] S. Lee, Y. Kim, J. Kim, J. Kim. Stealing Webpages Rendered on Your Browser by Exploiting GPU Vulnerabilities. IEEE Symposium on Security and Privacy 2014.
+
+[6] R. Di Pietro, F. Lombardi, A. Villani. CUDA Leaks: A Detailed Hack for CUDA and a (Partial) Fix. ACM Transactions on Embedded Computing Systems 15(1), 2016.
+
+[7] Z. Zhou, W. Diao, X. Liu, Z. Li, K. Zhang, R. Liu. Vulnerable GPU Memory Management: Towards Recovering Raw Data from GPU. PoPETs 2017(2), pp. 57–73.
+
+[8] T. Sorensen, H. Khlaaf. LeftoverLocals: Listening to LLM Responses Through Leaked GPU Local Memory. arXiv:2401.16603, 2024.
+
+[9] G. Wu, Z. Zhang, Y. Zhang, W. Wang, J. Niu, Y. Wu, Y. Zhang. I Know What You Asked: Prompt Leakage via KV-Cache Sharing in Multi-Tenant LLM Serving. NDSS 2025.
+
+[10] L. Song, Z. Pang, W. Wang, Z. Wang, X. Wang, H. Chen, W. Song, Y. Jin, D. Meng, R. Hou. The Early Bird Catches the Leak: Unveiling Timing Side Channels in LLM Serving Systems. arXiv:2409.20002 (accepted to IEEE TIFS).
+
+[11] X. Zheng, H. Han, S. Shi, Q. Fang, Z. Du, X. Hu, Q. Guo. InputSnatch: Stealing Input in LLM Services via Timing Side-Channel Attacks. arXiv:2411.18191, 2024.
+
+[12] C. Gu, X. L. Li, R. Kuditipudi, P. Liang, T. Hashimoto. Auditing Prompt Caching in Language Model APIs. ICML 2025, PMLR 267.
+
+[13] Z. Luo, S. Shao, S. Zhang, L. Zhou, Y. Hu, C. Zhao, Z. Liu, Z. Qin. Shadow in the Cache: Unveiling and Mitigating Privacy Risks of KV-cache in LLM Inference. NDSS 2026. arXiv:2508.09442.
+
+[14] C. Gu, R. Levine, Z. Zhang, T. Sorensen, Y. Guo. Behind Bars: A Side-Channel Attack on NVIDIA MIG Cache Partitioning Using Memory Barriers. USENIX Security 2026.
+
+[15] C. S. Lin, J. Qu, G. Saileshwar. GPUHammer: Rowhammer Attacks on GPU Memories are Practical. USENIX Security 2025. arXiv:2507.08166.
+
+[16] S. Volos, K. Vaswani, R. Bruno. Graviton: Trusted Execution Environments on GPUs. OSDI 2018.
+
+[17] Z. Gu, E. Valdez, S. Ahmed, J. J. Stephen, M. Le, H. Jamjoom, S. Zhao, Z. Lin. Blueprint, Bootstrap, and Bridge: A Security Look at NVIDIA GPU Confidential Computing. MLSys 2026. arXiv:2507.02770.
+
+[18] J. A. Hanley, A. Lippman-Hand. If Nothing Goes Wrong, Is Everything All Right? Interpreting Zero Numerators. JAMA 249(13), pp. 1743–1745, 1983.
+
+[19] E. B. Wilson. Probable Inference, the Law of Succession, and Statistical Inference. Journal of the American Statistical Association 22(158), pp. 209–212, 1927.
+
+[20] NVIDIA. Multi-Process Service: Introduction. https://docs.nvidia.com/deploy/mps/introduction.html
+
+[21] vLLM project. Prefix Caching (design documentation). https://docs.vllm.ai/en/latest/design/prefix_caching.html
+
+[22] PyTorch documentation. Reproducibility and deterministic mode. https://docs.pytorch.org/docs/main/deterministic.html
+
+[23] PyTorch documentation. torch.cuda.MemPool. https://docs.pytorch.org/docs/2.6/generated/torch.cuda.MemPool.html
+
+[24] E. Debenedetti, J. Zhang, M. Balunović, L. Beurer-Kellner, M. Fischer, F. Tramèr. AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents. NeurIPS 2024. arXiv:2406.13352.
+
+[25] E. Debenedetti, I. Shumailov, T. Fan, J. Hayes, N. Carlini, D. Fabian, C. Kern, C. Shi, A. Terzis, F. Tramèr. Defeating Prompt Injections by Design. arXiv:2503.18813, 2025.
+
+[26] M. Costa, B. Köpf, A. Kolluri, A. Paverd, M. Russinovich, A. Salem, S. Tople, L. Wutschitz, S. Zanella-Béguelin. Securing AI Agents with Information-Flow Control. arXiv:2505.23643, 2025.
+
+[27] T. Shi, J. He, Z. Wang, H. Li, L. Wu, W. Guo, D. Song. Progent: Securing AI Agents with Privilege Control. arXiv:2504.11703, 2025.
+
+[28] Q. Zhan, Z. Liang, Z. Ying, D. Kang. InjecAgent: Benchmarking Indirect Prompt Injections in Tool-Integrated Large Language Model Agents. Findings of ACL 2024.
+
+[29] Model Context Protocol. Specification 2025-06-18: Tools. https://modelcontextprotocol.io/specification/2025-06-18/server/tools
+
+[30] K. Jain, S. Go, D. Mahajan. CloakLM: Obfuscating GPU Memory Layout to Mitigate Model Ex-filtration for Serving. arXiv:2606.18400, 2026.
+
+[31] T. Rebedea, R. Dinu, M. N. Sreedhar, C. Parisien, J. Cohen. NeMo Guardrails: A Toolkit for Controllable and Safe LLM Applications with Programmable Rails. EMNLP 2023 System Demonstrations, pp. 431–445.
+
+[32] H. Wang, C. M. Poskitt, J. Sun. AgentSpec: Customizable Runtime Enforcement for Safe and Reliable LLM Agents. ICSE 2026. arXiv:2503.18666.
 
 ---
 
@@ -303,8 +376,10 @@ On the tested stack, GPU memory isolation between AI-inference tenants holds at 
 | Prompt rebuilt from KV data; fill-on-empty vs raw reader; live-memory probe | `experiments/inprocess_isolation/results/{kvinv,plugin_*raw*,plugin_fill,live}_*.jsonl`, `PREREGISTRATION_{KVINV,FILL,LIVE}.md` |
 | Scrub cost | `experiments/inprocess_isolation/results/bench_scrub_*.json` |
 | Load test | `experiments/inprocess_isolation/results/locust/` |
-| Gateway (label-blind), three policies | `external_validation/results/label_blind_agentdojo{,_task,_task_strict}.json` |
+| Gateway (label-blind), three policies | `external_validation/results/label_blind_agentdojo{,_task,_task_strict,_task_provenance,_task_provenance_ablated}.json` |
 | Gateway robustness and InjecAgent | `external_validation/results/{adaptive_provenance,injecagent_gateway,service_replay_agentdojo}.json` |
+| Ruleset v2 and held-out agents | `external_validation/results/ruleset_v2_summary.json`, `external_validation/results/heldout/`, `gateway/RULESET_V2.md` |
+| Exfiltration heuristic | `external_validation/results/exfil_check.json` |
 | Per-task policy rules (frozen before evaluation) | `gateway/policy_planner.py`, commit `73c3ac8` |
 | Pre-registration and amendments | `experiments/t4-remanence/PREREGISTRATION*.md`, `experiments/inprocess_isolation/PREREGISTRATION_4B.md` |
 | Gateway audit | `evaluation/EVALUATION_VALIDITY_AUDIT.md` |

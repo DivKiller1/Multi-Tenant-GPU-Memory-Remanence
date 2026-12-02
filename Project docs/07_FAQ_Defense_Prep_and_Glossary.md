@@ -61,7 +61,7 @@ A: The hypothesis was falsified, and that is a result. A pre-registered experime
 A: Three controls. (1) `validate_scanner.py` before and after the matrix recovers 100% of a pattern buffer, finds a 1% planted pattern and reports 0 false positives on a zeroed buffer. (2) The `same_process_reuse` control in the same run recovered LR = 1.000 in 30/30 trials. (3) Task 4A recovered 100% through PyTorch's allocator. The scanner works; the driver zeroes across processes.
 
 **Q: "0 of 480" sounds strong. Is it?**
-A: Not all 480 trials are equal. A 1 GiB probe on ~13.3 GiB of free memory only lands on the victim's old pages about 7.5% of the time, so a fixed-size configuration with 0/30 has about a 9.3% chance of never having looked in the right place. We label those *weak evidence* (Amendment 002). The quantitative bound comes from the 90 trials whose probe took all free VRAM: 0/90 gives ≤ 3.3% at 95% confidence.
+A: Not all 480 trials are equal. A 1 GiB probe on ~13.3 GiB of free memory only lands on the victim's old pages about 7.5% of the time, so a fixed-size configuration with 0/30 has about a 9.6% chance of never having looked in the right place (Amendment 002 states 9.3%, an arithmetic slip). We label those *weak evidence* (Amendment 002). The quantitative bound comes from the 90 trials whose probe took all free VRAM: 0/90 gives ≤ 3.3% at 95% confidence.
 
 **Q: Does this mean NVIDIA GPUs are safe?**
 A: No. It means that on this GPU, driver, kernel and configuration, the driver isolates processes. Other drivers, vGPU/SR-IOV setups, MIG, other vendors (LeftoverLocals affected Apple/AMD/Qualcomm/Imagination) and in-process sharing are different questions. A100, RTX 4090 and RTX 2050 agreed in single spot-check runs only.

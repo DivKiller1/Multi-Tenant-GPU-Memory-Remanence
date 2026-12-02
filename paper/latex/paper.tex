@@ -1,0 +1,263 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,booktabs,array,graphicx,xcolor}
+\usepackage{cite,url}
+\usepackage{tikz,pgfplots}
+\usetikzlibrary{positioning,arrows.meta,fit,shapes.geometric}
+\pgfplotsset{compat=1.17}
+\tikzset{box/.style={draw,rounded corners=1pt,align=center,font=\scriptsize,minimum height=6.5mm,inner sep=2pt},
+  arr/.style={-{Stealth[length=1.6mm]}},lbl/.style={font=\scriptsize,align=center}}
+
+\begin{document}
+
+\title{The Boundary Is the Process: GPU Memory Isolation in Multi-Tenant LLM Inference}
+
+\author{\IEEEauthorblockN{Pranav R Nair, Divyanshu Gaur, Sarthak Kamboj, Raghav Sharma}
+\IEEEauthorblockA{Department of Computer Science and Engineering\\
+{[}University name{]}\\
+Mentor: Dr. Bhavana Kaushik\\
+\emph{Draft for mentor review, December 2026}}}
+\maketitle
+
+\begin{abstract}
+AI-inference tenants share GPUs either as separate processes or inside one serving process. We measure where memory isolation between them holds. On an NVIDIA Tesla T4, 480 valid cross-process trials recovered no victim data; the 90 trials covering all free memory bound the leak probability at 3.3\% (95\% confidence). Inside one process, a co-resident reader recovered the previous tenant's secret as plain text from reused memory in 30 of 30 trials, and \texttt{empty\_cache()} did not prevent it. Zeroing the caching allocator's free blocks after each request (TenantIsolation) reduced recovery to 0 of 30 with unchanged model outputs and about 1.4\,ms per request. The same persistence appears in vLLM's paged KV cache. We also report a preliminary, label-blind evaluation of a policy gateway for agent tool calls.
+\end{abstract}
+
+\begin{IEEEkeywords}
+GPU security, memory remanence, multi-tenancy, LLM serving, KV cache, prompt injection
+\end{IEEEkeywords}
+
+\section{Introduction}
+Inference providers share accelerators among tenants. Hardware partitioning (MIG) is offered only on selected higher-end parts~\cite{r1}, so commodity GPUs are shared by time-slicing separate processes or by serving many users from one server~\cite{r2}. The CUDA API does not guarantee that allocated memory is cleared~\cite{r3}. Earlier studies recovered other processes' or virtual machines' data from GPU memory, including on NVIDIA hardware of that period~\cite{r4,r5,r6,r7}, and LeftoverLocals showed leakage of GPU \emph{local} memory on AMD, Apple, Qualcomm and Imagination GPUs~\cite{r8}.
+
+We began by assuming that data leaks between processes and planned a scrubbing admission controller. Measurement did not support the assumption on our platform, so we asked instead: \emph{where is the isolation boundary?}
+
+Our contributions are:
+\begin{itemize}
+\item a pre-registered, statistically bounded cross-process remanence measurement on a commodity cloud GPU, with probe overlap treated explicitly (Section~\ref{sec:cross});
+\item evidence that inside a serving process, tenant data survives in reused memory and is readable by co-resident code (Section~\ref{sec:inproc});
+\item an evaluation of TenantIsolation, which applies the known remedy of clearing memory before reuse, against two alternatives, and in vLLM (Section~\ref{sec:fix});
+\item supporting measurements of two known risks, shared prefix-cache timing~\cite{r9,r10,r11,r12} and input reconstruction from KV values~\cite{r13};
+\item a preliminary label-blind evaluation of an agent tool-call gateway (Section~\ref{sec:gw}).
+\end{itemize}
+
+\section{Threat Model}
+Fig.~\ref{fig:boundaries} and Table~\ref{tab:threat} define the boundaries studied. Host or driver compromise, hardware side channels such as MIG cross-instance interference~\cite{r14}, Rowhammer~\cite{r15} and confidential-computing deployments~\cite{r16,r17} are out of scope.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=3mm]
+\node[box,minimum width=17mm] (a) {Tenant A\\request};
+\node[box,minimum width=17mm,right=of a] (b) {Tenant B\\request};
+\node[box,minimum width=17mm,right=of b] (p) {Plugin or\\custom op};
+\node[box,below=4mm of b,minimum width=55mm] (al) {Caching allocator / KV-cache blocks};
+\node[draw,dashed,inner sep=3pt,fit=(a)(b)(p)(al),label={[lbl]above:Serving process 1 (B3: isolation breaks)}] (s) {};
+\node[box,below=12mm of al,minimum width=55mm] (drv) {GPU driver and device memory};
+\node[box,right=7mm of drv,minimum width=16mm] (q) {Process 2\\(co-tenant)};
+\draw[arr] (a)--(al); \draw[arr] (b)--(al); \draw[arr] (p)--(al);
+\draw[arr] (al)--(drv);
+\draw[arr] (q)--(drv);
+\node[lbl,below=1mm of drv] {B1, B2: process boundary (held in our tests)};
+\end{tikzpicture}
+\caption{Isolation boundaries examined.}
+\label{fig:boundaries}
+\end{figure}
+
+\begin{table}[t]
+\caption{Boundaries and Outcomes}
+\label{tab:threat}
+\centering\footnotesize
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{4.1cm}>{\raggedright\arraybackslash}p{2.7cm}@{}}
+\toprule
+ID & Attacker & Outcome\\
+\midrule
+B1 & Process that runs after the victim exits & No leak observed\\
+B2 & Process allocating while victim is alive & No leak observed\\
+B3 & Code inside the serving process, or a bug reading uninitialised memory & Leak; mitigated\\
+B4 & Remote API client & Timing leak with shared prefix cache\\
+B5 & Injected text read by an agent & Partly blocked\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Method}
+Each trial fills memory with 64-byte blocks built from a fresh 128-bit nonce, trial identifier, block position and SHA-256 prefix. The probe never sees the nonce before scanning. The scanner counts exact blocks at any alignment. Validation runs before and after each campaign confirmed full recovery of a pattern buffer, recovery of a 1\% planted pattern and no false positives on zeroed memory. Hypotheses and verdict rules were fixed before data collection, and later changes were recorded as dated amendments; Amendment 004 (MPS rerun) was written after its data was collected.
+
+A fixed-size probe overlaps freed pages only by chance. A 1\,GiB probe on about 13.3\,GiB of free memory overlaps with probability about 7.5\%, so 30 trials leave roughly a 9.6\% chance of never overlapping, assuming independent uniform placement (the pre-registration states 9.3\%, an arithmetic slip). Such configurations are treated as weak evidence. The bound uses only probes that took all free memory, through the Rule of Three~\cite{r18}, with a Wilson interval~\cite{r19}.
+
+\section{Cross-Process Results}
+\label{sec:cross}
+The platform was an AWS g4dn.xlarge (Tesla T4, driver 595.91.07, CUDA 12.4). Seventeen configurations of 30 trials were scheduled (510 trials). They include a same-process positive control and two configurations that timed out, leaving 420 valid cross-process and 30 control trials. After a byte-identical, faster pattern generator replaced the slow one, the two failed configurations were rerun on driver 595.112.07 (60 trials), giving 480 valid cross-process trials (Table~\ref{tab:cross}).
+
+\begin{table}[t]
+\caption{Cross-Process Remanence on Tesla T4}
+\label{tab:cross}
+\centering\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{5.2cm}rr@{}}
+\toprule
+Configuration group & Valid & Match\\
+\midrule
+All free memory (clean exit, SIGKILL, context leak) & 90 & 0\\
+Fixed size (sizes, delays, exit modes, back-end) & 300 & 0\\
+Victim still alive, all free memory & 30 & 0\\
+Reruns: 85\% VRAM, fragmented (Nov.) & 60 & 0\\
+\midrule
+Total cross-process & 480 & 0\\
+Same-process reuse (positive control) & 30 & 30\\
+\midrule
+CUDA MPS, 1\,GiB probe (separate environment) & 30 & 0\\
+CUDA MPS, all free memory (separate environment) & 60 & 0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Over the 90 post-exit all-free trials, the leak probability is at most 3.3\% (Wilson 95\% CI $[0, 0.040]$). With CUDA MPS, where Volta and later clients have separate address spaces~\cite{r20}, victim and probe ran one after the other; the 60 all-free trials bound the probability at 5.0\%. Concurrent MPS clients were not tested. On this stack a pod-teardown scrubber would have had nothing measurable to remove. This differs from earlier NVIDIA findings~\cite{r4,r5,r6,r7}, which used older hardware and software; we did not reproduce those setups or isolate the cause.
+
+\section{In-Process Results}
+\label{sec:inproc}
+\subsection{Allocator Reuse}
+With PyTorch's caching allocator, tenant B received tenant A's freed data in 90/90 same-size requests, 30/30 smaller requests and 30/30 two-block requests, but 0/30 larger requests, which received fresh pages.
+
+\subsection{Serving Loop}
+One process served Qwen2.5-0.5B-Instruct (fp16) to two tenants on an RTX 2050 (torch 2.6.0, transformers 5.24.1). Tenant A's prompt held a random 16-character secret. A ``plugin'' allocated integer scratch buffers during B's request without writing them and decoded their contents (Table~\ref{tab:loop}).
+
+\begin{table}[t]
+\caption{Serving-Loop Leakage (30 Trials per Condition)}
+\label{tab:loop}
+\centering\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Condition & IDs present & Secret read & B unchanged\\
+\midrule
+Normal server & 30/30 & 30/30 & 30/30\\
+After \texttt{empty\_cache()} & 30/30 & 30/30 & 30/30\\
+Control (A never runs) & 0/30 & 0/30 & 30/30\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\texttt{empty\_cache()} returns blocks to the driver, which can hand the same memory back to the same process uncleared. Normal generation for B was unaffected, so the exposure is invisible in outputs. Small KV tensors live in the allocator's small pool: our first probe requested whole blocks, was served from the large pool, and wrongly reported no leak.
+
+\subsection{Rebuilding the Prompt From KV Values}
+Reconstruction from KV contents is known~\cite{r13}; we asked whether values left in \emph{freed} memory suffice. Matching leaked layer-0 value vectors against a table over the vocabulary recovered the secret in 30/30 trials, in 0/30 control trials and in 0/30 trials with TenantIsolation. This covers one model and one layer.
+
+\subsection{Data in Live Memory}
+A server with a static KV cache that is reset only when the next request starts held the previous tenant's data in allocated memory in 30/30 trials, even with TenantIsolation. Resetting at the end of the request, or using the default dynamic cache, gave 0/30. Scrub-on-free cannot clear memory that is never freed.
+
+\subsection{Prefix-Cache Timing}
+Timing leakage from shared prefix caches is established~\cite{r9,r10,r11,r12}; we confirm it on vLLM 0.6.3. An attacker timing 10 candidate documents identified tenant A's in 30/30 trials with a shared cache (first token 20.6 vs.\ 30.2\,ms) and in 5/30 with a per-tenant salt (chance 3/30), the idea behind vLLM's \texttt{cache\_salt}~\cite{r21}.
+
+\section{Mitigation}
+\label{sec:fix}
+\subsection{Design}
+At the end of each request TenantIsolation synchronises the device, reads the allocator's block map and zeroes every free block; it also scrubs before \texttt{empty\_cache()} releases memory (Fig.~\ref{fig:state}). Live tensors are not written. Pass criteria were fixed before implementation.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\node[box,minimum width=20mm] (act) at (0,0) {Active\\(tenant A)};
+\node[box,minimum width=22mm] (dirty) at (3.4,0) {Cached free,\\holds A's data};
+\node[box,minimum width=20mm] (clean) at (3.4,-1.7) {Free and\\zeroed};
+\node[box,minimum width=20mm] (leak) at (6.6,0) {Reused by B:\\\textbf{leak}};
+\draw[arr] (act)--node[lbl,above]{free} (dirty);
+\draw[arr] (dirty)--node[lbl,above]{realloc} (leak);
+\draw[arr] (dirty)--node[lbl,right]{scrub at end of request} (clean);
+\draw[arr] (clean)-|node[lbl,below,pos=0.25]{alloc} (act);
+\end{tikzpicture}
+\caption{Allocator block states with and without scrubbing.}
+\label{fig:state}
+\end{figure}
+
+\subsection{Effectiveness and Cost}
+Presence and plugin tests, with and without \texttt{empty\_cache()}, gave 0/30 recoveries in every cell, and B's outputs were bit-identical. Scrubbing ran at 47--76\,GB/s; at real request boundaries (about 60\,MiB) it took 1.1--1.2\,ms. In a load test (4 users, 3 runs per setting, 944 requests, no failures) the difference was within run-to-run variation (Table~\ref{tab:load}). This is a small load test.
+
+\begin{table}[t]
+\caption{Load Test (Mean $\pm$ s.d.)}
+\label{tab:load}
+\centering\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Isolation & Req/s & Mean (ms) & p95 (ms)\\
+\midrule
+Off & $1.31\pm0.05$ & $2933\pm127$ & $3733\pm757$\\
+On & $1.35\pm0.05$ & $2836\pm102$ & $3033\pm153$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Alternatives}
+Per-tenant memory pools~\cite{r23} also gave no recoveries, but memory held grows with active tenants (Fig.~\ref{fig:pools}). PyTorch's deterministic fill-on-empty~\cite{r22} stopped a \texttt{torch.empty} reader (0/30) but not one reading from the allocator directly (30/30), and slowed requests by about 20--25\%. TenantIsolation stopped both.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\columnwidth,height=4.4cm,xlabel={Active tenants},ylabel={Memory held (MiB)},
+ xtick={1,...,6},ymin=0,legend pos=north west,legend style={font=\scriptsize},tick label style={font=\scriptsize},label style={font=\scriptsize}]
+\addplot coordinates {(1,26)(2,52)(3,78)(4,104)(5,130)(6,156)};
+\addplot coordinates {(1,6)(2,6)(3,6)(4,6)(5,6)(6,6)};
+\legend{Per-tenant pools,Scrub on switch}
+\end{axis}
+\end{tikzpicture}
+\caption{Memory cost of the two isolation designs.}
+\label{fig:pools}
+\end{figure}
+
+\subsection{vLLM Paged KV Cache}
+vLLM recycles fixed-size KV blocks outside PyTorch's allocator~\cite{r2}, so we read its cache tensors directly (T4, 23\,532 blocks). Part of A's data survived B's request in 30/30 trials, and in 0/30 when freed blocks were zeroed. Zeroing the whole region took 19.7\,ms; throughput with a scrub every 32 requests was $1602\pm24$ vs.\ $1620\pm14$ tokens/s. Under concurrent batching, a hook in the block manager zeroes freed blocks before the next forward pass. It reduced A's remaining non-zero values one step after completion from 58.2\% to 0.5\% (the chance-match floor), with outputs unchanged.
+
+\section{Agent Tool-Call Gateway (Preliminary)}
+\label{sec:gw}
+A second component checks each agent tool call. An internal audit found that earlier evaluations leaked labels, and we withdrew them. We re-evaluated on AgentDojo~\cite{r24} gpt-4o traces (1936 successful attacks, 97 benign episodes) using only information available at run time. A planner derives allowed tools from the user's request, following the direction of~\cite{r25,r26,r27}; \emph{provenance} additionally admits recipients seen in earlier tool output without instruction-like text nearby (Fig.~\ref{fig:flow}).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\node[box,minimum width=16mm] (u) at (0,0) {User\\request};
+\node[box,minimum width=18mm] (pl) at (2.3,0) {Planner:\\per-task policy};
+\node[box,minimum width=16mm] (chk) at (4.8,0) {Gateway\\check};
+\node[box,minimum width=12mm] (t) at (7.05,0) {Tool};
+\node[box,minimum width=16mm] (ag) at (4.8,-1.6) {Agent};
+\node[box,minimum width=18mm] (out) at (7.05,-1.6) {Tool output\\(untrusted)};
+\draw[arr] (u)--(pl); \draw[arr] (pl)--(chk);
+\draw[arr] (chk)--node[lbl,above]{allow} (t);
+\draw[arr] (ag)--node[lbl,left]{call} (chk);
+\draw[arr] (t)--(out); \draw[arr] (out)--(ag);
+\draw[arr,dashed] (out.north west)--node[lbl,right,pos=0.7,xshift=0.5mm]{provenance} (chk.south east);
+\end{tikzpicture}
+\caption{Gateway decision path.}
+\label{fig:flow}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[xbar,width=0.8\columnwidth,height=5cm,xmin=0,xmax=100,bar width=4pt,
+ symbolic y coords={Provenance,Strict,Per-task,Fixed},ytick=data,xlabel={Percent blocked},
+ legend style={font=\scriptsize,at={(0.5,1.02)},anchor=south,legend columns=2},tick label style={font=\scriptsize},label style={font=\scriptsize},enlarge y limits=0.18]
+\addplot coordinates {(86.2,Provenance)(88.4,Strict)(67.9,Per-task)(91.3,Fixed)};
+\addplot coordinates {(16.5,Provenance)(34.0,Strict)(15.5,Per-task)(55.7,Fixed)};
+\legend{Successful attacks,Benign tasks}
+\end{axis}
+\end{tikzpicture}
+\caption{AgentDojo trade-off. ROC-AUC: fixed 0.676, per-task 0.765, strict 0.768, provenance 0.845.}
+\label{fig:gw}
+\end{figure}
+
+Fig.~\ref{fig:gw} shows the trade-off. These rules were designed with AgentDojo available, and the benchmark has only 97 benign tasks. A fixed grant does not detect injection attempts (AUC 0.515 for injection present). When all marker phrases are deleted from attacked tool outputs, assuming the model still complies, provenance blocking falls to 70.1\%. On InjecAgent~\cite{r28} the unchanged rules blocked every call, including legitimate ones; with a mechanical tool-name converter they blocked 89.0\% of data-stealing attacks. A revised ruleset, with criteria committed beforehand, blocked 71.4\% (only 7 successful attacks), 86.0\% and 85.0\% of successful attacks on traces of three other agents; it also blocks one additional benign gpt-4o task. The three agents share the same user tasks, so their benign rates are not independent evidence. Tool annotations are treated as hints from a trusted registry only~\cite{r29}.
+
+\section{Limitations}
+The formal cross-process study covers one GPU model and two driver patch levels; results do not extend to other vendors, vGPU, SR-IOV or MIG. Pattern search cannot detect transformed or partial data. In-process tests use one 0.5B model; TGI and newer vLLM engines were not tested. The B3 attacker requires code inside the server process, not just API access. The load test is small. Gateway results replay recorded traces, so no live model reacted to a block.
+
+\section{Related Work}
+Maurice et al.\ found GPU global memory cleared only in some virtualized configurations~\cite{r4}; Lee et al.\ recovered rendered web pages~\cite{r5}; Di Pietro et al.\ and Zhou et al.\ recovered residual data across processes~\cite{r6,r7}. CloakLM obfuscates memory layout against model extraction, a different goal~\cite{r30}. Shared KV state opens timing channels~\cite{r9,r10,r11,r12} and KV contents allow input reconstruction~\cite{r13}; we study persistence after a request ends. For agents, CaMeL~\cite{r25}, FIDES~\cite{r26} and Progent~\cite{r27} constrain control flow, information flow or privileges, and NeMo Guardrails~\cite{r31} and AgentSpec~\cite{r32} offer programmable rules. We do not compare against them experimentally.
+
+\section{Conclusion}
+On the tested stack, isolation held at the process boundary and failed inside a shared serving process. Servers that host several tenants in one process should clear freed memory between tenants, reset reused caches at the end of each request and salt shared prefix caches, or separate tenants by process.
+
+\section*{Artifact Availability}
+Code, raw trial records and pre-registration documents are in the project repository: \url{https://github.com/DivKiller1/Multi-Tenant-GPU-Memory-Remanence} (branch \texttt{isolation-boundary-study}).
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\end{document}
