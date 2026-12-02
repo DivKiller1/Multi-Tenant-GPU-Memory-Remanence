@@ -85,7 +85,7 @@ Two-semester capstone: a measurement study of GPU memory isolation between AI-in
 
 ## 8. Status of Success Criteria
 
-- [x] **Cross-process remanence measured** under pre-registered rules on a non-MIG cloud GPU: isolation holds (≤ 3.3% bound, 0/420).
+- [x] **Cross-process remanence measured** under pre-registered rules on a non-MIG cloud GPU: isolation holds (≤ 3.3% bound, 0/480 valid cross-process trials).
 - [x] **In-process remanence demonstrated:** raw CUDA reuse and PyTorch caching allocator return 100% of the previous tenant's data.
 - [x] **Two timed-out configurations** rerun at n = 30 on a T4 (driver 595.112.07): 0 matches.
 - [x] **In-process LLM serving test (Task 4B):** co-resident code reads the prior tenant's prompt in 30/30 trials.

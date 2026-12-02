@@ -23,7 +23,7 @@
 \node[state] (active) at (3, 2) {\textbf{ACTIVE}($t$)\\in use by tenant $t$};
 \node[bad] (dirty) at (3, -2.5) {\textbf{CACHED\_DIRTY}($t$)\\freed; still holds $t$'s data};
 \node[bad] (released) at (-3, -2.5) {\textbf{RELEASED}($t$)\\returned to driver;\\not zeroed};
-\node[good] (otherproc) at (-3, -6.5) {\textbf{ACTIVE in other process}\\driver zeroed\\(0 matches / 420 trials)};
+\node[good] (otherproc) at (-3, -6.5) {\textbf{ACTIVE in other process}\\driver zeroed\\(0 matches / 480 trials)};
 \node[bad] (leaked) at (3, -6.5) {\textbf{ACTIVE}($u$) \textbf{with $t$'s data}\\leak if $u$ reads before writing\\(30/30 trials)};
 
 \draw[trans] (init) -- (clean);

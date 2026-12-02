@@ -52,7 +52,7 @@ A measurement study of where GPU memory isolation between AI-inference tenants h
 ### Findings
 
 **Q: What is the main result, in one sentence?**
-A: On a Tesla T4 with driver 595.91.07, GPU memory does not leak between processes (0 of 420 trials; ≤ 3.3% bound), but it leaks completely between requests inside one process, because PyTorch's caching allocator reuses freed memory without clearing it.
+A: On a Tesla T4 with driver 595.91.07, GPU memory does not leak between processes (0 of 480 valid cross-process trials; ≤ 3.3% bound), but it leaks completely between requests inside one process, because PyTorch's caching allocator reuses freed memory without clearing it.
 
 **Q: Your original plan was to build a scrubber. Didn't the project fail?**
 A: The hypothesis was falsified, and that is a result. A pre-registered experiment designed so that a negative outcome is publishable showed the driver already isolates processes. Building a scrubber for a leak we could not observe would have been indefensible ("what attack does it stop that the driver does not?"). We therefore reported where the boundary actually is. The in-process finding is what matters for modern inference servers, which put many users in one process.
@@ -60,8 +60,8 @@ A: The hypothesis was falsified, and that is a result. A pre-registered experime
 **Q: How do you know the probe would have found data if it were there?**
 A: Three controls. (1) `validate_scanner.py` before and after the matrix recovers 100% of a pattern buffer, finds a 1% planted pattern and reports 0 false positives on a zeroed buffer. (2) The `same_process_reuse` control in the same run recovered LR = 1.000 in 30/30 trials. (3) Task 4A recovered 100% through PyTorch's allocator. The scanner works; the driver zeroes across processes.
 
-**Q: "0 of 420" sounds strong. Is it?**
-A: Not all 420 trials are equal. A 1 GiB probe on ~13.3 GiB of free memory only lands on the victim's old pages about 7.5% of the time, so a fixed-size configuration with 0/30 has about a 9.3% chance of never having looked in the right place. We label those *weak evidence* (Amendment 002). The quantitative bound comes from the 90 trials whose probe took all free VRAM: 0/90 gives ≤ 3.3% at 95% confidence.
+**Q: "0 of 480" sounds strong. Is it?**
+A: Not all 480 trials are equal. A 1 GiB probe on ~13.3 GiB of free memory only lands on the victim's old pages about 7.5% of the time, so a fixed-size configuration with 0/30 has about a 9.3% chance of never having looked in the right place. We label those *weak evidence* (Amendment 002). The quantitative bound comes from the 90 trials whose probe took all free VRAM: 0/90 gives ≤ 3.3% at 95% confidence.
 
 **Q: Does this mean NVIDIA GPUs are safe?**
 A: No. It means that on this GPU, driver, kernel and configuration, the driver isolates processes. Other drivers, vGPU/SR-IOV setups, MIG, other vendors (LeftoverLocals affected Apple/AMD/Qualcomm/Imagination) and in-process sharing are different questions. A100, RTX 4090 and RTX 2050 agreed in single spot-check runs only.
@@ -133,7 +133,7 @@ A: Repeat the matrix across driver versions and GPUs (A10G, L4, H100 with and wi
 
 ### Formal experiment (Tesla T4)
 - AWS g4dn.xlarge, `ap-south-1`; Tesla T4 15,360 MiB; driver **595.91.07**; CUDA runtime 12.4; Linux 6.8.0-1066-aws; 2026-10-05/06. Instance terminated.
-- 510 scheduled trials, 17 configurations × 30; **450 valid = 420 cross-process + 30 intra-process control**; 60 invalid (timeouts).
+- 510 scheduled trials, 17 configurations × 30; **450 valid = 420 cross-process + 30 intra-process control**; 60 invalid (timeouts), rerun in November and all valid: 480 valid cross-process trials in total.
 - Cross-process exact matches: **0**. Guaranteed-overlap pooled n = 90: **≤ 3.3%** (Wilson [0, 0.040]).
 - Intra-process control: LR = 1.000 (16,777,216 blocks per 1 GiB trial).
 - Task 4A (PyTorch caching allocator): 150/150 reuse trials LR = 1.000; 30/30 larger-request trials LR = 0.

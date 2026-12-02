@@ -162,7 +162,7 @@ Large Language Model (LLM) inference runs on expensive Graphics Processing Units
     \item \textbf{Agent tool-call exploitation:} LLM agents call external tools through protocols such as the Model Context Protocol (MCP). Injected instructions in content the agent reads can make it misuse its own permissions (a \textit{confused deputy}). Can a policy gateway that checks each tool call stop this?
 \end{enumerate}
 
-The project began by assuming GPU memory leaks between Kubernetes tenants when a pod ends, and planned an admission controller to scrub it. A pre-registered experiment on a Tesla T4 found no such leak across processes (0 of 420 valid trials), while memory reuse \textit{inside} one process leaked completely. The project was therefore re-specified as:
+The project began by assuming GPU memory leaks between Kubernetes tenants when a pod ends, and planned an admission controller to scrub it. A pre-registered experiment on a Tesla T4 found no such leak across processes (0 of 480 valid cross-process trials), while memory reuse \textit{inside} one process leaked completely. The project was therefore re-specified as:
 
 \begin{enumerate}
     \item an \textbf{isolation-boundary study} that measures, with pre-registered rules, where GPU memory isolation holds;
@@ -327,7 +327,7 @@ ShareGPT serving traffic & Secondary (external) & vLLM sessions on TinyLlama-1.1
 \begin{itemize}
     \item \textbf{Strengths (S):}
     \begin{itemize}
-        \item Pre-registered, statistically bounded result: 0 of 420 cross-process trials leaked; leak probability $\le 3.3\%$ over 90 guaranteed-overlap trials.
+        \item Pre-registered, statistically bounded result: 0 of 480 valid cross-process trials leaked; leak probability $\le 3.3\%$ over 90 guaranteed-overlap trials.
         \item A demonstrated in-process exploit path (prompt read as text in 30/30 trials, also after \texttt{empty\_cache()}) with a fix that brings it to 0/30.
         \item Negligible cost: $\approx$1.1--1.4 ms per request; no measurable throughput change under load.
         \item The same persistence shown in a real serving engine (vLLM: 30/30 trials) and removed by scrubbing freed KV blocks at $\approx$1\% throughput cost.
@@ -712,7 +712,7 @@ The system is modelled in eight diagrams:
 \draw[msg] (21, -6.4) -- node[above] {cuMemAlloc (uninitialised)} (24.5, -6.4);
 \draw[ret] (24.5, -7.2) -- node[above] {zeroed pages} (21, -7.2);
 \node[note, text width=3.4cm] at (21, -8.6) {scan: stream to host,\\search 64-byte blocks};
-\draw[ret] (21, -10.0) -- node[above] {matches = 0 (420/420 trials)} (14, -10.0);
+\draw[ret] (21, -10.0) -- node[above] {matches = 0 (480/480 trials)} (14, -10.0);
 \draw[msg] (14, -11.0) -- node[above] {validate\_scanner (controls)} (24.5, -11.0);
 \draw[ret] (24.5, -11.8) -- node[above] {PASS} (14, -11.8);
 
@@ -823,7 +823,7 @@ The system is modelled in eight diagrams:
 \node[state] (active) at (3, 2) {\textbf{ACTIVE}($t$)\\in use by tenant $t$};
 \node[bad] (dirty) at (3, -2.5) {\textbf{CACHED\_DIRTY}($t$)\\freed; still holds $t$'s data};
 \node[bad] (released) at (-3, -2.5) {\textbf{RELEASED}($t$)\\returned to driver;\\not zeroed};
-\node[good] (otherproc) at (-3, -6.5) {\textbf{ACTIVE in other process}\\driver zeroed\\(0 matches / 420 trials)};
+\node[good] (otherproc) at (-3, -6.5) {\textbf{ACTIVE in other process}\\driver zeroed\\(0 matches / 480 trials)};
 \node[bad] (leaked) at (3, -6.5) {\textbf{ACTIVE}($u$) \textbf{with $t$'s data}\\leak if $u$ reads before writing\\(30/30 trials)};
 
 \draw[trans] (init) -- (clean);
@@ -1097,7 +1097,7 @@ FR-23 & Guidance: clear any pre-allocated cache at the end of each request (scru
     \item \textbf{In-process tenant isolation:} With \texttt{TenantIsolation} enabled, no tenant's data may be recoverable by a later request or co-resident code. \textit{Verified:} 0/30 recoveries in each of four tests (presence and plugin, with and without \texttt{empty\_cache()}), against 30/30 without it.
     \item \textbf{Alternative defenses:} Per-tenant pools: 0/30 recoveries in every test (8 cells, including pool eviction). vLLM: without scrubbing, part of the prior tenant's KV data survived the next request in 30/30 trials; with freed-block scrubbing, 0/30. Under concurrent batching, 58\% of a finished tenant's KV values remained one step later without the block-manager hook and 0.5\% (noise floor) with it; other tenants' outputs identical in 30/30 trials. Prefix-cache timing channel: an API client identified another tenant's document in 30/30 trials with a shared cache and 5/30 (chance) with a per-tenant cache salt.
     \item \textbf{Output integrity:} The isolation layer must not change model outputs. \textit{Verified:} Tenant B's logits bit-identical in 120/120 trials with isolation on.
-    \item \textbf{Cross-process isolation (measured property, not enforced by this system):} 0 matches in 420 valid trials; $\le 3.3\%$ leak bound over 90 guaranteed-overlap trials (driver 595.91.07); November rerun 60/60 valid, 0 matches (driver 595.112.07). Under CUDA MPS with clients run one after another: 90/90 valid, 0 matches ($\le 5.0\%$ over 60 full-coverage trials).
+    \item \textbf{Cross-process isolation (measured property, not enforced by this system):} 0 matches in 480 valid cross-process trials (420 October, 60 November rerun); $\le 3.3\%$ leak bound over 90 guaranteed-overlap trials (driver 595.91.07); November rerun 60/60 valid, 0 matches (driver 595.112.07). Under CUDA MPS with clients run one after another: 90/90 valid, 0 matches ($\le 5.0\%$ over 60 full-coverage trials).
     \item \textbf{Gateway policy enforcement:} Cross-namespace, cross-tenant and privilege-escalating calls are blocked before dispatch. \textit{Measured on real traces (label-blind AgentDojo), successful attacks blocked / benign tasks blocked:} fixed READ grant 91.3\% / 55.7\%; per-task policy 67.9\% / 15.5\%; per-task with strict recipients 88.4\% / 34.0\%; per-task with argument provenance 86.2\% / 16.5\%. No detection-rate requirement is claimed as met.
     \item \textbf{Experiment security:} Cloud instances accept SSH only from the operator's IP; secrets are never written to results.
 \end{enumerate}
@@ -1213,7 +1213,7 @@ The lifecycle of a GPU memory block is a finite state machine $(S, \Sigma, \delt
         \item $\delta(\text{CACHED\_DIRTY}(t), \text{scrub}) = \text{FREE\_CLEAN}$ \hfill (\texttt{TenantIsolation})
         \item $\delta(\text{CACHED\_DIRTY}(t), \text{empty\_cache}) = \text{RELEASED}(t)$ \hfill (returned to driver, not zeroed)
         \item $\delta(\text{RELEASED}(t), \text{realloc\_same\_process}(u)) = \text{ACTIVE}(u)$ \hfill (\textbf{leak}: observed 30/30)
-        \item $\delta(\text{RELEASED}(t), \text{alloc\_other\_process}(u)) = \text{ACTIVE}(u)$ with zeroed contents \hfill (driver zeroes: 0/420)
+        \item $\delta(\text{RELEASED}(t), \text{alloc\_other\_process}(u)) = \text{ACTIVE}(u)$ with zeroed contents \hfill (driver zeroes: 0/480)
     \end{enumerate}
 \end{itemize}
 \textit{Safety property:} no transition delivers a block holding tenant $t$'s data to tenant $u \neq t$. Without isolation, transitions 3 and 6 violate it. With \texttt{TenantIsolation}, every CACHED\_DIRTY block is scrubbed at the request boundary and before \texttt{empty\_cache}, so transitions 3, 5 and 6 cannot occur with dirty contents.
@@ -1237,7 +1237,7 @@ Scrub cost is $t_{\text{scrub}} \approx t_0 + B_{\text{free}} / R$, where $B_{\t
 \begin{tabularx}{\textwidth}{|l|X|l|X|}
 \hline
 \textbf{Issue ID} & \textbf{Identified Gap / Discrepancy} & \textbf{Status} & \textbf{Resolution / Posture} \\ \hline
-\textbf{ISSUE-1} & \textbf{No cross-process leak to mitigate:} the original Kubernetes admission gate targeted a leak the T4 study did not observe (0/420). & Resolved & Requirement withdrawn; prototype kept in the repository; project re-specified around the in-process boundary. \\ \hline
+\textbf{ISSUE-1} & \textbf{No cross-process leak to mitigate:} the original Kubernetes admission gate targeted a leak the T4 study did not observe (0/480). & Resolved & Requirement withdrawn; prototype kept in the repository; project re-specified around the in-process boundary. \\ \hline
 \textbf{ISSUE-2} & \textbf{Label leakage in earlier gateway metrics:} internal ROC-AUC 0.8741, AgentDojo ROC-AUC 1.0 / 100\% recall and ``58 unique preventions'' depended on the label. & Resolved & Withdrawn; replaced by label-blind AgentDojo evaluation (\texttt{EVALUATION\_VALIDITY\_AUDIT.md}). \\ \hline
 \textbf{ISSUE-3} & \textbf{Two configurations timed out:} pattern generation too slow for 85\% VRAM and fragmented allocation. & Resolved & Generator vectorised (byte-identical); rerun 60/60 valid, 0 matches (driver 595.112.07). \\ \hline
 \textbf{ISSUE-4} & \textbf{CUDA MPS study incomplete:} October instance terminated at 5 of 30 trials. & Resolved & Rerun in November: 90/90 valid, 0 matches (driver 595.112.07; clients ran one after another). \\ \hline

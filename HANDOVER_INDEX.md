@@ -11,7 +11,7 @@ If you have just arrived in this workspace via a context switch, here is what yo
 
 1. **The Core Topic:** Multi-tenant GPU security in AI systems.
 2. **The Key Finding:** 
-   * **Cross-Process:** NVIDIA driver and hardware MMU enforce zeroing on modern GPUs. In 420 valid trials on a Tesla T4, **0 bytes leaked** (pooled guaranteed-overlap upper bound $\le 3.3\%$).
+   * **Cross-Process:** NVIDIA driver and hardware MMU enforce zeroing on modern GPUs. In 480 valid cross-process trials on a Tesla T4 (420 October, 60 November rerun), **0 bytes leaked** (pooled guaranteed-overlap upper bound $\le 3.3\%$).
    * **In-Process:** PyTorch's caching allocator retains **100% of freed tenant memory ($LR = 1.000$)** across requests in shared processes.
 3. **The Strategy (Option C):** We reframed the project from a "Kubernetes Pod Scrubber" into an **Empirical GPU Isolation Boundary Study** coupled with an **Agent-Plane Tool-Call Security Gateway**.
 4. **Status (updated 2026-11-27):** The two timed-out configs were rerun on a T4 (30/30 valid each, 0 matches; Amendment 003 §4). Task 4B **was run** on the laptop: in-process leak to co-resident code in 30/30 trials, fixed by `TenantIsolation` (0/30, ~1.4 ms per request); see `experiments/inprocess_isolation/PREREGISTRATION_4B.md`. CUDA MPS was rerun and completed on 2026-11-27 (90/90 valid, 0 matches; Amendment 004). Next: paper draft (`paper/draft.md`) and demo dry run.
