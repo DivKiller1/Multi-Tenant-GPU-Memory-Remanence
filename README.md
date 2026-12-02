@@ -39,7 +39,7 @@ The gateway (`gateway/`) checks every tool call against an identity and privileg
 | Cross-process trials (valid) | 480 cross-process (420 October + 60 November rerun) + 30 intra-process controls; October scheduled 510 | `results/raw/matrix_20261005T083343Z.jsonl` |
 | Cross-process exact pattern matches | **0** in all 14 completed cross-process configurations | same |
 | Guaranteed-overlap bound (n = 90 pooled) | **≤ 3.3%** (Wilson 95% CI [0.000, 0.040]) | Amendment 002 |
-| Fixed-size probe configurations | 0/30 each, *weak evidence* (≈ 9.3% chance a 1 GiB probe never overlaps in 30 trials) | Amendment 002 |
+| Fixed-size probe configurations | 0/30 each, *weak evidence* (≈ 9.6% chance a 1 GiB probe never overlaps in 30 trials) (Amendment 002 states 9.3%, an arithmetic slip) | Amendment 002 |
 | Intra-process control `same_process_reuse` | LR = 1.000 (16,777,216 blocks per trial, 30/30) | matrix log |
 | PyTorch allocator multi-tenancy (Task 4A) | 150/150 reuse trials LR = 1.000; 30/30 larger-request trials LR = 0.000 | `results/raw/task4_allocator_20261006T151854Z.jsonl` |
 | `size_85pct_vram`, `alloc_fragmented` | Oct: 60 timeouts. After the generator fix, Nov rerun (driver 595.112.07): 30/30 valid each, 0 matches (weak evidence; reported separately) | Amendment 003 §1, §4 |

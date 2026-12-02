@@ -52,7 +52,7 @@ One factor varies at a time from a 1 GiB / clean-exit / 0 s / single-allocation 
 | Concurrency | victim alive during probe |
 | Control | same process: alloc → write → free → alloc → scan |
 
-**Statistics (Amendment 002):** a fixed 1 GiB probe on ~13.3 GiB of free VRAM overlaps the victim's pages with probability ≈ 7.5%, so 0/30 detections is *weak evidence* (≈ 9.3% chance of never overlapping). Only the all-free-VRAM configurations bound the leak rate. Pooled n = 90 with 0 detections gives ≤ 3/90 = **3.3%** (Rule of Three; Wilson 95% CI [0, 0.040]).
+**Statistics (Amendment 002):** a fixed 1 GiB probe on ~13.3 GiB of free VRAM overlaps the victim's pages with probability ≈ 7.5%, so 0/30 detections is *weak evidence* (≈ 9.6% chance of never overlapping; Amendment 002 states 9.3%, an arithmetic slip). Only the all-free-VRAM configurations bound the leak rate. Pooled n = 90 with 0 detections gives ≤ 3/90 = **3.3%** (Rule of Three; Wilson 95% CI [0, 0.040]).
 
 **Results:** 0 matches in all 16 cross-process configurations (480 valid trials: 420 October, 60 November rerun). The control recovered LR = 1.000 in 30/30. `size_85pct_vram` and `alloc_fragmented` are INCONCLUSIVE: all 60 trials hit the 300 s victim timeout because pattern generation ran block-by-block in Python (~32 s/GiB), and the fragmented path regenerated the pattern from offset 0 for every fragment. Amendment 003 replaces the generator with a vectorised, byte-identical version (~25× faster, verified by `test_pattern_fastpath.py`) and chunked GPU writes. Rerun in November on driver 595.112.07: 30/30 valid each, 0 matches (weak evidence; separate environment; Amendment 003 §4).
 
