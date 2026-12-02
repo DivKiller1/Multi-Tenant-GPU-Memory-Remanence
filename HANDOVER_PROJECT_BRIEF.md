@@ -15,7 +15,7 @@ This project is an empirical security study investigating **GPU memory isolation
 Historically, the project began with a hypothesis: *that Kubernetes multi-tenant clusters leak VRAM across pods upon container teardown, requiring a Kubernetes admission-controller scrubber.*
 
 **The Empirical Reality Disproved the Original Premise:**
-Rigorous experimentation on modern NVIDIA hardware (Tesla T4 on AWS EC2, driver `595.91.07`, Linux 6.8 AWS kernel, and RTX 2050 on Windows WDDM, driver `555.97`) showed that **cross-process memory is zeroed by the NVIDIA kernel driver and hardware MMU across 420 valid trials (0 leaks, pooled upper bound $\le 3.3\%$)**.
+Rigorous experimentation on modern NVIDIA hardware (Tesla T4 on AWS EC2, driver `595.91.07`, Linux 6.8 AWS kernel, and RTX 2050 on Windows WDDM, driver `555.97`) showed that **cross-process memory is zeroed by the NVIDIA kernel driver and hardware MMU across 480 valid cross-process trials (0 leaks, pooled upper bound $\le 3.3\%$)**.
 
 However, the study uncovered that **inside a single process** (such as modern multi-tenant inference servers packing multiple users into one vLLM, TensorRT-LLM, or PyTorch process), **PyTorch's caching allocator retains 100% of freed tenant data ($LR = 1.000$)** and hands unscrubbed buffers to subsequent tenants.
 
@@ -72,7 +72,7 @@ d:\Multi-Tenant-GPU-Memory-Remanence\
 | Experiment / Task | Total Trials | Valid | Status | Empirical Finding |
 |---|---|---|---|---|
 | **Pre-Matrix Validation** | 3 controls | 3 | **PASS** | 100% pattern recovery, 1% planted recovered, 0% FP on zeroed buffer. |
-| **Cross-Process Matrix (Task 3)** | 510 scheduled | 420 cross + 30 control | **COMPLETED** | **0 bytes leaked across 420 cross-process trials.** Pooled guaranteed-overlap bound $\le 3.3\%$. |
+| **Cross-Process Matrix (Task 3)** | 510 scheduled | 420 cross + 30 control | **COMPLETED** | **0 bytes leaked across 480 cross-process trials (420 October, 60 November rerun).** Pooled guaranteed-overlap bound $\le 3.3\%$. |
 | **Intra-Process Control (`same_process_reuse`)** | 30 | 30 | **CONFIRMED** | 16,777,216 exact match blocks ($LR = 1.000$) recovered every trial. |
 | **Timed-Out Configs (`size_85pct`, `alloc_fragmented`)** | 60 + 60 | 0 + 60 | **NO_LEAK_OBSERVED (weak, rerun)** | Oct: 300 s timeouts. Nov rerun after the generator fix (driver 595.112.07): 30/30 valid each, 0 matches. |
 | **Post-Matrix Validation** | 3 controls | 3 | **PASS** | Re-verified scanner sensitivity post-run. |

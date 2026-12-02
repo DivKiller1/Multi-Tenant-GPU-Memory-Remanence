@@ -31,7 +31,7 @@ During the project lifecycle, three potential paths emerged based on empirical r
 
 ### Why Option A Was Rejected
 Option A planned to build a Kubernetes Admission Controller / DaemonSet that invoked `cudaMemset` on GPU devices whenever a pod completed or terminated.
-* **Empirical Reality:** In 420 valid trials across clean termination, uncaught `SIGKILL`, and context-leak teardown (`no_destroy`), zero bytes of data were recovered across processes. On 90 guaranteed-overlap trials, the upper bound on leak probability was $\le 3.3\%$.
+* **Empirical Reality:** In 480 valid cross-process trials (420 October, 60 November rerun) across clean termination, uncaught `SIGKILL`, and context-leak teardown (`no_destroy`), zero bytes of data were recovered across processes. On 90 guaranteed-overlap trials, the upper bound on leak probability was $\le 3.3\%$.
 * **Defense Vulnerability:** If evaluated or defended in front of an academic committee, the question *"What attack does your controller mitigate that the NVIDIA driver does not already prevent?"* has the answer *"None"*. Building and benchmarking a fix for an unobservable bug is academically indefensible.
 
 ### Why Option B Was Rejected

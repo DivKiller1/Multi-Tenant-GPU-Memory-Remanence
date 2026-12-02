@@ -17,7 +17,7 @@ The project began by assuming that GPU memory leaks between Kubernetes tenants w
 
 | Boundary | Result | Evidence |
 |---|---|---|
-| **Between processes** (pod / container / process teardown) | **Holds.** 0 bytes recovered in 420 valid cross-process trials on a Tesla T4 (driver 595.91.07). In the 90 trials where the probe was guaranteed to overlap the freed memory, the 95% upper bound on the leak rate is **≤ 3.3%** (Rule of Three). With both processes running through **CUDA MPS** (driver 595.112.07): 0 matches in 90 trials (≤ 5.0% over the 60 full-coverage ones; clients ran one after another). | `experiments/t4-remanence/` |
+| **Between processes** (pod / container / process teardown) | **Holds.** 0 bytes recovered in 480 valid cross-process trials (420 in the October matrix, 60 in the November rerun) on a Tesla T4 (driver 595.91.07). In the 90 trials where the probe was guaranteed to overlap the freed memory, the 95% upper bound on the leak rate is **≤ 3.3%** (Rule of Three). With both processes running through **CUDA MPS** (driver 595.112.07): 0 matches in 90 trials (≤ 5.0% over the 60 full-coverage ones; clients ran one after another). | `experiments/t4-remanence/` |
 | **Inside one process** (several tenants served by one PyTorch / inference-engine process) | **Breaks at the allocator.** PyTorch's caching allocator hands freed buffers to the next request unscrubbed: **100% of the previous tenant's pattern recovered** (LR = 1.000) for same-size, smaller-size and LIFO-ordered reuse; 0% when the new request is larger (fresh, zeroed pages). | 180 trials, Task 4A |
 | **Inside an LLM serving loop** (Qwen2.5-0.5B, one process, two tenants) | **Leaks to co-resident code.** A plugin reading an uninitialised buffer recovered the previous tenant's prompt as text in **30/30** trials, also after `torch.cuda.empty_cache()`. Normal generation for the next tenant was unaffected (90/90 bit-identical). **TenantIsolation** (scrub freed memory on each tenant switch) cut leaks to **0/30** at ~1.4 ms per request. | `experiments/inprocess_isolation/` |
 | **Alternative fix: per-tenant memory pools** | **Also 0 leaks** in every test, no per-request zeroing; costs memory instead (+26 MiB per active tenant vs flat 6 MiB with scrubbing). | `tenant_pools.py` |
@@ -36,7 +36,7 @@ The gateway (`gateway/`) checks every tool call against an identity and privileg
 
 | Dimension | Value | Source |
 |---|---|---|
-| Cross-process trials (valid / scheduled) | 420 cross-process + 30 intra-process controls / 510 | `results/raw/matrix_20261005T083343Z.jsonl` |
+| Cross-process trials (valid) | 480 cross-process (420 October + 60 November rerun) + 30 intra-process controls; October scheduled 510 | `results/raw/matrix_20261005T083343Z.jsonl` |
 | Cross-process exact pattern matches | **0** in all 14 completed cross-process configurations | same |
 | Guaranteed-overlap bound (n = 90 pooled) | **≤ 3.3%** (Wilson 95% CI [0.000, 0.040]) | Amendment 002 |
 | Fixed-size probe configurations | 0/30 each, *weak evidence* (≈ 9.3% chance a 1 GiB probe never overlaps in 30 trials) | Amendment 002 |

@@ -2,7 +2,7 @@
 
 > **Purpose of this document:** The entry point for the project. Read this first. It assumes no prior context.
 >
-> **Status (November 2026):** The cross-process study (Tesla T4, 510 trials) and the in-process allocator study (180 trials) are complete. The two configurations that timed out were rerun after a generator fix (0 matches). An in-process serving-loop test showed tenant data leaking to co-resident code, and a fix (`TenantIsolation`) removes it at ~1.4 ms per request. The gateway's evaluation was audited and re-run label-blind. The project was reframed from "Kubernetes VRAM scrubber" to **isolation-boundary study** (see §3).
+> **Status (November 2026):** The cross-process study (Tesla T4, 480 valid cross-process trials) and the in-process allocator study (180 trials) are complete. The two configurations that timed out were rerun after a generator fix (0 matches). An in-process serving-loop test showed tenant data leaking to co-resident code, and a fix (`TenantIsolation`) removes it at ~1.4 ms per request. The gateway's evaluation was audited and re-run label-blind. The project was reframed from "Kubernetes VRAM scrubber" to **isolation-boundary study** (see §3).
 
 ---
 
@@ -36,7 +36,7 @@ AI agents call tools (databases, e-mail, payments) through protocols such as MCP
 
 ## 3. How the Project Changed and Why
 
-The original plan was a Kubernetes admission controller that zeroes GPU memory whenever a tenant's pod ends. The experiment showed the driver already does this across processes: 0 bytes leaked in 420 valid trials. A scrubber would have fixed a problem that does not occur on the tested stack, so the project was reframed as an **isolation-boundary study**:
+The original plan was a Kubernetes admission controller that zeroes GPU memory whenever a tenant's pod ends. The experiment showed the driver already does this across processes: 0 bytes leaked in 480 valid cross-process trials. A scrubber would have fixed a problem that does not occur on the tested stack, so the project was reframed as an **isolation-boundary study**:
 
 | Option | Idea | Decision |
 |---|---|---|
@@ -54,7 +54,7 @@ Full rationale: [`HANDOVER_ARCHITECTURAL_DECISIONS.md`](../HANDOVER_ARCHITECTURA
 
 | Boundary | Result |
 |---|---|
-| **Cross-process** (clean exit, SIGKILL, exit without freeing, 0.1–60 s delay, 256 MiB–4 GiB, CuPy and PyTorch probes) | **0 exact pattern matches** in 420 valid trials. Pooled over the 90 trials where the probe allocated all free VRAM (guaranteed overlap): leak probability **≤ 3.3%** at 95% confidence. |
+| **Cross-process** (clean exit, SIGKILL, exit without freeing, 0.1–60 s delay, 256 MiB–4 GiB, CuPy and PyTorch probes) | **0 exact pattern matches** in 480 valid cross-process trials. Pooled over the 90 trials where the probe allocated all free VRAM (guaranteed overlap): leak probability **≤ 3.3%** at 95% confidence. |
 | **Concurrent processes** (victim alive) | 0 matches in 30 trials |
 | **Same process, raw CUDA** (`same_process_reuse` control) | 100% recovered (LR = 1.000), 30/30 |
 | **Same process, PyTorch caching allocator, two tenants** (Task 4A) | 100% of Tenant A's data handed to Tenant B for same-size, smaller-size and LIFO-ordered requests (150/150 trials). 0% when B asks for a larger block (30/30; fresh zeroed pages). |
@@ -90,7 +90,7 @@ A November 2026 audit (`evaluation/EVALUATION_VALIDITY_AUDIT.md`) found that ear
 
 ## 6. Abstract
 
-Multi-tenant AI inference often shares one GPU among customers without hardware partitioning. We ask whether one tenant can recover another's data from GPU memory, and where the isolation boundary actually lies. In a pre-registered study on an NVIDIA Tesla T4 (driver 595.91.07), a victim process wrote a unique 64-byte cryptographic pattern to GPU memory, and a separate probe process then searched freshly allocated memory for it. Across 420 valid cross-process trials, covering clean exit, SIGKILL, context leaks, teardown delays up to 60 s, allocation sizes up to 4 GiB and two allocation back-ends, we recovered no data. Over the 90 trials in which the probe allocated all free memory, this bounds the leak probability at 3.3% (95% confidence). In contrast, within one process PyTorch's caching allocator returned 100% of one tenant's freed data to the next tenant in 150 of 150 reuse trials. GPU memory isolation therefore holds at the process boundary on this stack but not inside the shared processes that high-throughput inference servers use. We also evaluate a policy-based tool-call gateway for LLM agents. On label-blind AgentDojo traces it does not detect injection attempts (ROC-AUC 0.515); it blocks 91% of successful attacks at the cost of blocking 56% of benign tasks. This shows that fixed privilege rules are too coarse. A redesign that plans a per-task tool policy and checks argument provenance blocks 86.2% of successful attacks at 16.5% of benign tasks.
+Multi-tenant AI inference often shares one GPU among customers without hardware partitioning. We ask whether one tenant can recover another's data from GPU memory, and where the isolation boundary actually lies. In a pre-registered study on an NVIDIA Tesla T4 (driver 595.91.07), a victim process wrote a unique 64-byte cryptographic pattern to GPU memory, and a separate probe process then searched freshly allocated memory for it. Across 480 valid cross-process trials, covering clean exit, SIGKILL, context leaks, teardown delays up to 60 s, allocation sizes up to 4 GiB and two allocation back-ends, we recovered no data. Over the 90 trials in which the probe allocated all free memory, this bounds the leak probability at 3.3% (95% confidence). In contrast, within one process PyTorch's caching allocator returned 100% of one tenant's freed data to the next tenant in 150 of 150 reuse trials. GPU memory isolation therefore holds at the process boundary on this stack but not inside the shared processes that high-throughput inference servers use. We also evaluate a policy-based tool-call gateway for LLM agents. On label-blind AgentDojo traces it does not detect injection attempts (ROC-AUC 0.515); it blocks 91% of successful attacks at the cost of blocking 56% of benign tasks. This shows that fixed privilege rules are too coarse. A redesign that plans a per-task tool policy and checks argument provenance blocks 86.2% of successful attacks at 16.5% of benign tasks.
 
 ---
 
