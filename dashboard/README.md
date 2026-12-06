@@ -19,6 +19,6 @@ python dashboard/build_standalone.py       # data + index.html -> gpu_tenant_iso
 |---|---|
 | `build_dashboard_data.py` | Reads `experiments/t4-remanence/results/raw/`, `experiments/inprocess_isolation/results/` and `external_validation/results/`, writes one JSON dataset per section |
 | `data/*.json` | The datasets (`rows` plus the script and inputs that made them) |
-| `index.html` | Page markup and drawing code, shared with the live claude.ai dashboard |
+| `index.html` | Page markup and drawing code |
 | `build_standalone.py` | Inlines the data and a small runtime shim into the standalone page |
 | `gpu_tenant_isolation.html` | The exported page |
