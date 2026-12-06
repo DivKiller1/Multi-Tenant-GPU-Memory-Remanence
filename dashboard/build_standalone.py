@@ -46,6 +46,17 @@ TOKENS = """
     --cds-text-secondary: #444444;
     --cds-surface-popover: #ffffff; --cds-border: #888888; --cds-shadow-popover: none;
   }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --color-fg: #e8e8e8; --color-fg-muted: #a3a3a3; --color-bg: #111317; --color-panel: #181b20;
+    --color-border-line: #3a3d44; --color-ok: #5fd08a; --color-warn: #e0a84a; --color-bad: #ff7b72;
+    --c1: #8fb4e8; --c2: #e0a84a; --c3: #a3a3a3;
+    --cds-chart-muted: #7d8189; --cds-chart-grid: #262a31; --cds-chart-axis: #7d8189; --cds-chart-reference: #8b9099;
+    --cds-text-secondary: #c2c2c2;
+    --cds-surface-popover: #1f2227; --cds-border: #6b7078;
+  }
+  .theme-toggle { position: fixed; top: 12px; right: 16px; z-index: 5; font: inherit; font-size: 0.8125rem; cursor: pointer;
+    color: var(--color-fg); background: var(--color-panel); border: 1px solid var(--color-fg-muted); border-radius: 2px; padding: 4px 10px; }
   html, body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-family: var(--font-anthropic-sans); }
   #dash-root { max-width: 1120px; margin: 0 auto; padding-block: 32px 48px;
     padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
@@ -82,6 +93,18 @@ SHIM = """
 </script>
 """
 
+THEME_JS = """
+<script>
+  (() => {
+    const root = document.documentElement, btn = document.getElementById('theme-toggle');
+    const apply = (t) => { if (t === 'dark') root.setAttribute('data-theme', 'dark'); else root.removeAttribute('data-theme'); btn.textContent = t === 'dark' ? 'Light mode' : 'Dark mode'; btn.setAttribute('aria-pressed', t === 'dark'); };
+    let t = 'light'; try { t = localStorage.getItem('gi-theme') || 'light'; } catch (e) {}
+    apply(t);
+    btn.addEventListener('click', () => { t = t === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('gi-theme', t); } catch (e) {} apply(t); });
+  })();
+</script>
+"""
+
 page = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -93,12 +116,15 @@ page = f"""<!doctype html>
 </head>
 <body>
 {SHIM.replace("__DATA__", json.dumps(data, separators=(",", ":")))}
+<button class="theme-toggle" id="theme-toggle" type="button">Dark mode</button>
 <div id="dash-root">
 {body}
 <p class="gi-foot">Results dashboard. Data built from the raw result files by
 dashboard/build_dashboard_data.py; regenerate with dashboard/build_standalone.py.</p>
 </div>
 <script>dash._run();</script>
+{THEME_JS}
+
 </body>
 </html>
 """
