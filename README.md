@@ -11,7 +11,7 @@ This repository holds a pre-registered study of GPU memory remanence between AI-
 
 ## 1. Summary
 
-The project began by assuming that GPU memory leaks between Kubernetes tenants when a pod ends, and planned a scrubbing admission controller to fix it. The measurements did not support that assumption, so the project was reframed (see [`HANDOVER_ARCHITECTURAL_DECISIONS.md`](HANDOVER_ARCHITECTURAL_DECISIONS.md)) as a study of **where the isolation boundary actually is**.
+The project began by assuming that GPU memory leaks between Kubernetes tenants when a pod ends, and planned a scrubbing admission controller to fix it. The measurements did not support that assumption, so the project was reframed as a study of **where the isolation boundary actually is**.
 
 ### Findings
 
@@ -57,7 +57,6 @@ The gateway (`gateway/`) checks every tool call against an identity and privileg
 Multi-Tenant-GPU-Memory-Remanence/
 ├── README.md                     # This file
 ├── THREAT_MODEL.md               # Trust boundaries, literature, limitations
-├── HANDOVER_*.md                 # Handover set: brief, decisions, experiment reference, technical guide
 ├── Project docs/01..07           # Capstone documentation set
 ├── experiments/
 │   ├── t4-remanence/             # Pre-registered GPU remanence study (primary contribution)

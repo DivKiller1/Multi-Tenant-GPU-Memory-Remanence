@@ -44,7 +44,6 @@ The original plan was a Kubernetes admission controller that zeroes GPU memory w
 | B: CPSI cascade | Combine agent risk and hardware leakage into one score | Rejected: hardware leakage measured as 0, so the score collapses; its evaluation was also circular |
 | **C: Boundary study + gateway** | Report where isolation holds (process) and breaks (in-process), and evaluate the gateway on its own | **Adopted** |
 
-Full rationale: [`HANDOVER_ARCHITECTURAL_DECISIONS.md`](../HANDOVER_ARCHITECTURAL_DECISIONS.md).
 
 ---
 

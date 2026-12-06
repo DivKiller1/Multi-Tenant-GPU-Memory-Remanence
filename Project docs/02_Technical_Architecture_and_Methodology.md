@@ -136,6 +136,6 @@ The gateway follows established patterns (NeMo Guardrails, MI9, AgentSpec, and o
 ## 5. Evaluation Principles Used
 1. **Pre-registration:** verdict rules and thresholds fixed before data collection. Changes are recorded as numbered amendments, never by editing the original.
 2. **Positive and negative controls** in the same run as the experiment.
-3. **Raw data immutable:** every number traces to a file in `results/raw/` (see `HANDOVER_EXPERIMENT_REFERENCE.md`).
+3. **Raw data immutable:** every number traces to a file in `results/raw/`.
 4. **Label-blind evaluation:** detector inputs must not be derivable from the label; a permutation check is required.
 5. **Report negative results** at the same prominence as positive ones.
