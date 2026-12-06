@@ -2,8 +2,10 @@
 <meta name="dash-form" content="dashboard">
 <style>
   .gi { display: flex; flex-direction: column; gap: var(--cds-gap-xl); min-width: 0; max-width: 100%; font-family: var(--font-anthropic-sans); color: var(--color-fg); }
-  .gi h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; text-wrap: balance; }
-  .gi h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; text-wrap: balance; }
+  .gi { counter-reset: sec; }
+  .gi h1 { font-family: var(--font-anthropic-sans); font-weight: 700; font-size: var(--cds-font-size-title); margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+  .gi h2 { font-size: var(--cds-font-size-heading); font-weight: 700; margin: 0; text-wrap: balance; padding-bottom: 6px; border-bottom: 2px solid var(--color-fg); counter-increment: sec; }
+  .gi h2::before { content: counter(sec) ". "; }
   .gi h3 { font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); margin: 0; }
   .gi p { margin: 0; max-width: 72ch; line-height: 1.5; }
   .gi .muted { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
@@ -11,10 +13,12 @@
   .gi .lede b { font-variant-numeric: tabular-nums; }
   .gi .head { display: flex; flex-direction: column; gap: var(--cds-gap-sm); }
   .gi section { display: flex; flex-direction: column; gap: var(--cds-gap-md); min-width: 0; }
-  .gi .eyebrow { text-transform: uppercase; letter-spacing: 0.06em; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .gi .eyebrow { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-style: italic; }
   .gi .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: var(--cds-gap-md); }
-  .gi .tile { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: flex; flex-direction: column; gap: var(--cds-gap-xs); min-width: 0; }
-  .gi .tile .big { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .gi .tile { background: var(--color-panel); border: 1px solid var(--color-border-line); border-left: 5px solid var(--color-fg-muted); border-radius: var(--cds-radius); padding: var(--cds-pad-md) var(--cds-pad-lg); display: flex; flex-direction: column; gap: var(--cds-gap-xs); min-width: 0; }
+  .gi .tile .big { font-family: var(--font-mono); font-weight: 700; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .gi .tile:has(.big.bad) { border-left-color: var(--color-bad); }
+  .gi .tile:has(.big.ok) { border-left-color: var(--color-ok); }
   .gi .tile .big.bad { color: var(--color-bad); }
   .gi .tile .big.ok { color: var(--color-ok); }
   .gi .tile .label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
@@ -31,9 +35,9 @@
   .gi .scroll { overflow-x: auto; min-width: 0; }
   .gi table { border-collapse: collapse; width: 100%; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
   .gi th, .gi td { text-align: left; padding: var(--cds-pad-xs) var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
-  .gi th { color: var(--color-fg-muted); font-weight: var(--cds-font-weight-medium); white-space: normal; vertical-align: bottom; }
+  .gi th { color: var(--color-fg); font-weight: 700; white-space: normal; vertical-align: bottom; border-bottom: 2px solid var(--color-fg); }
   .gi td.num, .gi th.num { text-align: right; }
-  .gi .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: var(--cds-font-size-caption); border: 1px solid var(--color-border-line); }
+  .gi .pill { display: inline-block; padding: 1px 8px; border-radius: var(--cds-radius); font-size: var(--cds-font-size-caption); font-weight: 600; border: 1px solid var(--color-border-line); }
   .gi .pill.bad { color: var(--color-bad); border-color: var(--color-bad); }
   .gi .pill.ok { color: var(--color-ok); border-color: var(--color-ok); }
   .gi .pill.warn { color: var(--color-warn); border-color: var(--color-warn); }
@@ -323,7 +327,7 @@
       <li>Package TenantIsolation and the vLLM hook as an installable library.</li>
       <li>Repeat the in-process tests with a larger model on a datacenter GPU.</li>
       <li>CUDA MPS with victim and attacker alive at the same time.</li>
-      <li>Write up as a short paper: process boundary, in-process leak, fix and cost.</li>
+      <li>Repeat the cross-process study on other GPU models and driver versions.</li>
     </ol>
   </section>
 </div>
@@ -331,11 +335,11 @@
 <script>
   // ---- calcs: figures worked out from the datasets -----------------------------
   dash.calc('t4_summary', {
-    title: 'Cross-process summary (Oct 2026)',
+    title: 'Cross-process summary (Oct 2026 matrix and Nov 2026 reruns)',
     description: 'Valid cross-process trials, trials with a match, and the 95% Rule-of-Three bound over the all-free-VRAM probes.',
     inputs: ['t4_matrix'],
     fn: (t4) => {
-      const cross = t4.filter((r) => r.run === 'Oct 2026' && r.kind === 'cross-process');
+      const cross = t4.filter((r) => (r.run === 'Oct 2026' || r.run === 'Nov 2026 rerun') && r.kind === 'cross-process');
       const strong = cross.filter((r) => r.verdict === 'No leak (guaranteed overlap)');
       const n = d3.sum(strong, (r) => r.valid);
       return [{
@@ -528,11 +532,11 @@
     const d = dash.data('partb');
     if (d.status !== 'ok') { el.textContent = d.status === 'error' ? 'This chart could not load.' : '—'; return; }
     el.replaceChildren();
-    const rows = d.data.map((r) => ({...r, label: r.condition + (r.isolation === 'off' ? '' : ' + ' + r.isolation)}));
+    const rows = d.data.map((r) => ({...r, label: r.condition.replace('empty_cache() / eviction', 'empty_cache()').replace('Pools, unscrubbed eviction', 'pools, no scrub') + (r.isolation === 'off' ? '' : ' + ' + r.isolation)}));
     const tests = [...new Set(rows.map((r) => r.test))];
     const W = el.clientWidth || 320, barH = 18, gap = 8, groupGap = 26;
     const tmp = d3.select(el).append('svg').attr('width', 0).attr('height', 0);
-    const labelW = Math.min(W * 0.55, d3.max(rows, (r) => { const t = tmp.append('text').text(r.label); const w = t.node().getComputedTextLength(); t.remove(); return w; }) + 12);
+    const labelW = Math.min(W * 0.66, d3.max(rows, (r) => { const t = tmp.append('text').text(r.label); const w = t.node().getComputedTextLength(); t.remove(); return w; }) + 12);
     tmp.remove();
     let y = 0; const layout = [];
     tests.forEach((t) => { layout.push({type: 'h', t, y}); y += 18; rows.filter((r) => r.test === t).forEach((r) => { layout.push({type: 'b', r, y}); y += barH + gap; }); y += groupGap - gap; });

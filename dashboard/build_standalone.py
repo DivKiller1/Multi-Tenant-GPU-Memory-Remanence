@@ -31,37 +31,20 @@ body = re.sub(r'<meta name="dash-[^"]+"(?: content="[^"]*")?>\s*', "", SRC)
 TOKENS = """
 <style>
   :root {
-    --color-fg: #1d2129; --color-fg-muted: #5d6573; --color-bg: #f7f8fa; --color-panel: #ffffff;
-    --color-border-line: #e1e4ea; --color-ok: #1f7a4d; --color-warn: #a86512; --color-bad: #c23b32;
-    --c1: #3b62c4; --c2: #7a5bc0; --c3: #2f8f8a;
-    --font-anthropic-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-    --font-anthropic-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
-    --cds-font-size-caption: 0.8125rem; --cds-font-size-body: 1rem; --cds-font-size-heading: 1.25rem; --cds-font-size-title: 2rem;
+    color-scheme: light;
+    --color-fg: #111111; --color-fg-muted: #555555; --color-bg: #ffffff; --color-panel: #ffffff;
+    --color-border-line: #c8c8c8; --color-ok: #1b6b3a; --color-warn: #8a5a00; --color-bad: #b3261e;
+    --c1: #12355b; --c2: #8a5a00; --c3: #555555;
+    --font-anthropic-sans: "Segoe UI", Arial, Helvetica, sans-serif;
+    --font-mono: Consolas, "Courier New", monospace;
+    --cds-font-size-caption: 0.8125rem; --cds-font-size-body: 1rem; --cds-font-size-heading: 1.3rem; --cds-font-size-title: 2rem;
     --cds-font-weight-medium: 600;
     --cds-gap-xs: 4px; --cds-gap-sm: 8px; --cds-gap-md: 16px; --cds-gap-lg: 24px; --cds-gap-xl: 40px;
     --cds-pad-xs: 4px; --cds-pad-sm: 8px; --cds-pad-md: 12px; --cds-pad-lg: 20px; --cds-pad-xl: 32px;
-    --cds-radius: 10px;
-    --cds-chart-muted: #9aa3b2; --cds-chart-grid: #eceef2; --cds-chart-axis: #c6cbd4; --cds-chart-reference: #8b93a1;
-    --cds-text-secondary: #5d6573;
-    --cds-surface-popover: #ffffff; --cds-border: #d5d9e0; --cds-shadow-popover: 0 4px 16px rgba(20, 28, 45, 0.12);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --color-fg: #e6e8ec; --color-fg-muted: #9ba3b0; --color-bg: #14161b; --color-panel: #1c1f26;
-      --color-border-line: #2c313b; --color-ok: #4cc38a; --color-warn: #e0a24a; --color-bad: #f0726a;
-      --c1: #7d9cf0; --c2: #ab93e8; --c3: #5cc2bc;
-      --cds-chart-muted: #6b7280; --cds-chart-grid: #262a33; --cds-chart-axis: #3a404b; --cds-chart-reference: #7b8494;
-      --cds-text-secondary: #9ba3b0; --cds-surface-popover: #232731; --cds-border: #353b47;
-      --cds-shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.45); color-scheme: dark;
-    }
-  }
-  :root[data-theme="dark"] {
-    --color-fg: #e6e8ec; --color-fg-muted: #9ba3b0; --color-bg: #14161b; --color-panel: #1c1f26;
-    --color-border-line: #2c313b; --color-ok: #4cc38a; --color-warn: #e0a24a; --color-bad: #f0726a;
-    --c1: #7d9cf0; --c2: #ab93e8; --c3: #5cc2bc;
-    --cds-chart-muted: #6b7280; --cds-chart-grid: #262a33; --cds-chart-axis: #3a404b; --cds-chart-reference: #7b8494;
-    --cds-text-secondary: #9ba3b0; --cds-surface-popover: #232731; --cds-border: #353b47;
-    --cds-shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.45); color-scheme: dark;
+    --cds-radius: 2px;
+    --cds-chart-muted: #8a8a8a; --cds-chart-grid: #e6e6e6; --cds-chart-axis: #8a8a8a; --cds-chart-reference: #777777;
+    --cds-text-secondary: #444444;
+    --cds-surface-popover: #ffffff; --cds-border: #888888; --cds-shadow-popover: none;
   }
   html, body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-family: var(--font-anthropic-sans); }
   #dash-root { max-width: 1120px; margin: 0 auto; padding-block: 32px 48px;
@@ -105,8 +88,6 @@ page = f"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>GPU Tenant Isolation</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Source+Serif+4:wght@400&display=swap">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
 {TOKENS}
 </head>
@@ -114,7 +95,7 @@ page = f"""<!doctype html>
 {SHIM.replace("__DATA__", json.dumps(data, separators=(",", ":")))}
 <div id="dash-root">
 {body}
-<p class="gi-foot">Static export of the GPU Tenant Isolation dashboard. Data built from the raw result files by
+<p class="gi-foot">Results dashboard. Data built from the raw result files by
 dashboard/build_dashboard_data.py; regenerate with dashboard/build_standalone.py.</p>
 </div>
 <script>dash._run();</script>

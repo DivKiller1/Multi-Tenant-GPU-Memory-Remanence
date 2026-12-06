@@ -1,6 +1,6 @@
 # GPU Tenant Isolation dashboard
 
-`gpu_tenant_isolation.html` is a single self-contained page: open it in a browser, attach it, or serve it from GitHub Pages. All data is inlined; only d3 and the fonts load from public CDNs.
+`gpu_tenant_isolation.html` is a single self-contained page: open it in a browser, attach it, or serve it from GitHub Pages. All data is inlined; only d3 loads from a public CDN.
 
 It shows:
 - the Tesla T4 cross-process study (the process boundary holds);
